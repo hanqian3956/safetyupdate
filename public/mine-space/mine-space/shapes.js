@@ -769,6 +769,197 @@
     }
   });
 
+  /* =====================================================================
+   *  五、井下水平与采掘工作单元（cat: 'ug'）
+   * ===================================================================== */
+  // 拱形硐室辅助：沿 X 轴的半圆拱顶硐室
+  Bp.archChamberX = function (x, y, z, w, d, h, ribs, o) {
+    var wh = h * 0.55, ah = h - wh, n = 8, prof = [[y, z], [y + d, z], [y + d, z + wh]], i;
+    for (i = 1; i < n; i++) {
+      var a = (i / n) * PI;
+      prof.push([y + d / 2 + Math.cos(a) * (d / 2), z + wh + Math.sin(a) * ah]);
+    }
+    prof.push([y, z + wh]);
+    this.extrudeX(prof, x, x + w, o);
+    var rc = ribs || Math.max(2, Math.round(w / 2));
+    for (var k = 1; k < rc; k++) {
+      var rx = x + (w * k) / rc, rpts = [[rx, y + d, z], [rx, y + d, z + wh]];
+      for (i = 1; i < n; i++) {
+        var a2 = (i / n) * PI;
+        rpts.push([rx, y + d / 2 + Math.cos(a2) * (d / 2), z + wh + Math.sin(a2) * ah]);
+      }
+      rpts.push([rx, y, z + wh], [rx, y, z]);
+      this.line(rpts, { top: true, thin: true });
+    }
+    return this;
+  };
+
+  def({
+    type: 'longwall', name: '综采工作面/作业面', cat: 'ug', w: 16, d: 8, h: 3.4, zone: true,
+    build: function (b, p) {
+      var w = p.w, d = p.d, h = p.h;
+      // 后方待采煤层实体（煤壁）
+      var cd = d * 0.34;
+      b.box(0, 0, 0, w, cd, h, { cls: 'coal' });
+      for (var i = 1; i < 8; i++) {
+        var cx = (w * i) / 8;
+        b.line([[cx, cd, 0], [cx - 0.3, cd, h]], { n: [0, 1, 0], thin: true });
+      }
+      // 刮板输送机（溜子 AFC）
+      var afcY = cd + 0.35, afcD = 0.85;
+      b.box(0, afcY, 0, w, afcD, 0.42);
+      for (var s = 0.8; s < w; s += 1.1) {
+        b.line([[s, afcY, 0.42], [s, afcY + afcD, 0.42]], { top: true, thin: true });
+      }
+      // 双滚筒采煤机（Shearer）
+      var sx = w * 0.38, sw = Math.min(3.6, w * 0.24);
+      b.box(sx, afcY + 0.05, 0.42, sw, afcD - 0.1, 0.85, { cls: 'warn' });
+      b.cylY(cd - 0.15, afcY + 0.45, sx - 0.55, h * 0.72, 0.65, { cls: 'warn' }, 10);
+      b.cylY(cd - 0.15, afcY + 0.45, sx + sw + 0.55, h * 0.32, 0.65, { cls: 'warn' }, 10);
+      b.line([[sx + 0.2, afcY + 0.3, 0.9], [sx - 0.55, afcY + 0.3, h * 0.72]], { top: true, w: 2 });
+      b.line([[sx + sw - 0.2, afcY + 0.3, 0.9], [sx + sw + 0.55, afcY + 0.3, h * 0.32]], { top: true, w: 2 });
+      // 成排液压支架（顶梁 + 掩护梁 + 双立柱 + 底座）
+      var cnt = Math.max(5, Math.floor(w / 1.45)), step = w / cnt;
+      var sy0 = afcY + afcD + 0.15, sy1 = d - 0.35;
+      for (var k = 0; k < cnt; k++) {
+        var x0 = k * step + 0.12, bw = step - 0.24;
+        // 底座
+        b.box(x0, sy0, 0, bw, sy1 - sy0, 0.35);
+        // 液压立柱
+        b.pole(x0 + bw * 0.28, sy0 + 0.35, 0.35, h - 0.45, { w: 1.6 });
+        b.pole(x0 + bw * 0.72, sy0 + 0.35, 0.35, h - 0.45, { w: 1.6 });
+        // 顶梁（向前悬伸护顶至煤壁上方）
+        b.box(x0, cd + 0.15, h - 0.42, bw, sy1 - cd - 0.5, 0.36);
+        // 后掩护梁斜板
+        b.loft(
+          [[x0, sy1, 0.35], [x0 + bw, sy1, 0.35], [x0 + bw, sy1 - 0.35, h - 0.42], [x0, sy1 - 0.35, h - 0.42]],
+          [[x0, sy1, 0.5], [x0 + bw, sy1, 0.5], [x0 + bw, sy1 - 0.35, h - 0.06], [x0, sy1 - 0.35, h - 0.06]]
+        );
+      }
+    }
+  });
+
+  def({
+    type: 'headingFace', name: '掘进工作面/迎头', cat: 'ug', w: 11, d: 5, h: 3.2, zone: true,
+    build: function (b, p) {
+      var w = p.w, d = p.d, h = p.h;
+      // 左侧掘进迎头煤岩壁
+      b.box(0, 0.2, 0, 1.5, d - 0.4, h, { cls: 'coal' });
+      // 已支护拱形巷道段
+      b.archChamberX(1.5, 0.3, 0, w - 1.5, d - 0.6, h, 6, { cls: 'ghost', noHidden: true });
+      // 悬臂式掘进机（Roadheader）
+      var rx = 3.2, ry = d * 0.3, rw = 3.4, rd = d * 0.42;
+      b.box(rx, ry, 0, rw, rd, 0.48); // 履带底盘
+      b.box(rx + 0.4, ry + 0.15, 0.48, rw - 0.6, rd - 0.3, 0.85, { cls: 'warn' }); // 机身
+      // 截割悬臂与炮头伸向迎头煤壁
+      b.line([[rx + 0.4, d / 2, 1.05], [1.65, d / 2, h * 0.62]], { top: true, w: 2.4 });
+      b.cone(1.85, d / 2, h * 0.48, 0.55, 0.28, 0.7, { cls: 'warn' }, 8);
+      // 局部通风机与柔性风筒（沿巷道帮部吊挂至迎头）
+      b.cylX(2.1, w - 0.3, d - 0.75, h * 0.68, 0.28, { cls: 'warn' }, 8);
+      // 后部转载皮带机
+      b.box(rx + rw - 0.2, d / 2 - 0.35, 0.35, w - rx - rw, 0.7, 0.25);
+    }
+  });
+
+  def({
+    type: 'shaftStation', name: '井底车场/马头门', cat: 'ug', w: 11, d: 8, h: 12, zone: true,
+    build: function (b, p) {
+      var w = p.w, d = p.d, h = p.h, cx = w / 2, cy = d * 0.45, sr = Math.min(w, d) * 0.22;
+      // 马头门水平拱形硐室
+      b.archChamberX(0.4, cy - 1.7, 0, w - 0.8, 3.4, 3.6, 6);
+      // 向上贯通至地表的立井井筒与罐道虚线
+      b.cyl(cx, cy, 3.2, sr, h - 3.2, { cls: 'ghost', noHidden: true }, 16);
+      b.ringLine(cx, cy, h, sr, { top: true }, 16);
+      b.ringLine(cx, cy, h * 0.65, sr, { thin: true, dash: true }, 16);
+      b.pole(cx - sr * 0.55, cy, 0, h, { thin: true, dash: true });
+      b.pole(cx + sr * 0.55, cy, 0, h, { thin: true, dash: true });
+      // 罐笼（停靠在井底马头门位置）
+      b.box(cx - sr * 0.5, cy - sr * 0.5, 0.4, sr, sr, 2.4, { cls: 'warn' });
+      // 井底车场双轨调车线与矿车
+      [d * 0.78, d * 0.9].forEach(function (ry) {
+        b.line([[0, ry, 0], [w, ry, 0]], { thin: true });
+      });
+      for (var k = 0; k < 3; k++) {
+        b.box(1 + k * 2.2, d * 0.74, 0.1, 1.6, 0.95, 0.85, { cls: 'coal' });
+      }
+    }
+  });
+
+  def({
+    type: 'ugSubstation', name: '井下中央变电所', cat: 'ug', w: 10, d: 5.5, h: 3.4, zone: true,
+    build: function (b, p) {
+      var w = p.w, d = p.d, h = p.h;
+      b.archChamberX(0, 0, 0, w, d, h, 6, { cls: 'ghost', noHidden: true });
+      // 成排矿用隔爆高压开关柜与干式变压器
+      var n = Math.max(3, Math.floor((w - 1.6) / 1.3));
+      for (var i = 0; i < n; i++) {
+        var bx = 0.8 + i * ((w - 1.6) / n);
+        b.box(bx, 0.6, 0, 0.95, 1.2, 1.75);
+      }
+      b.box(1.2, d - 2.0, 0, 2.0, 1.3, 1.5, { cls: 'warn' });
+      b.box(w - 3.4, d - 2.0, 0, 2.0, 1.3, 1.5, { cls: 'warn' });
+    }
+  });
+
+  def({
+    type: 'ugPumpHouse', name: '井下主排水泵房', cat: 'ug', w: 11, d: 6.5, h: 3.5, zone: true,
+    build: function (b, p) {
+      var w = p.w, d = p.d, h = p.h;
+      b.archChamberX(0, 0, 0, w, d * 0.68, h, 6, { cls: 'ghost', noHidden: true });
+      // 3台多级离心主排水泵组 + 向上倾斜排水管路
+      [0.22, 0.5, 0.78].forEach(function (k) {
+        var px = w * k - 0.9;
+        b.box(px, 1.1, 0, 1.8, 1.1, 0.4);
+        b.cylX(px + 0.15, px + 1.65, 1.65, 0.75, 0.35, {}, 10);
+        b.line([[px + 0.9, 1.65, 1.1], [px + 0.9, 0.3, h + 1.4]], { top: true, w: 1.8 });
+      });
+      // 前侧吸水井与水仓格栅
+      b.flat(b.rect(0.4, d * 0.72, 0, w - 0.8, d * 0.24), { dash: true });
+      for (var i = 1; i < 6; i++) {
+        var gx = 0.4 + ((w - 0.8) * i) / 6;
+        b.line([[gx, d * 0.72, 0], [gx, d * 0.96, 0]], { thin: true });
+      }
+    }
+  });
+
+  def({
+    type: 'refugeChamber', name: '永久避难硐室', cat: 'ug', w: 9, d: 4.8, h: 3.0, zone: true,
+    build: function (b, p) {
+      var w = p.w, d = p.d, h = p.h;
+      // 过渡室 + 生存室双段拱形硐室
+      b.archChamberX(0, 0.2, 0, w * 0.26, d - 0.4, h * 0.9, 2);
+      b.archChamberX(w * 0.26, 0, 0, w * 0.74, d, h, 5);
+      // 防爆密闭门与内部供氧自救座椅列
+      b.box(0, d * 0.32, 0, 0.25, d * 0.36, h * 0.65, { cls: 'warn' });
+      b.box(w * 0.32, 0.5, 0, w * 0.6, 0.7, 0.65);
+      b.box(w * 0.32, d - 1.2, 0, w * 0.6, 0.7, 0.65);
+    }
+  });
+
+  def({
+    type: 'ugBunker', name: '采区煤仓/溜煤眼', cat: 'ug', w: 4.5, d: 4.5, h: 7.5, zone: true,
+    build: function (b, p) {
+      var cx = p.w / 2, cy = p.d / 2, r = Math.min(p.w, p.d) * 0.42, h = p.h;
+      b.cone(cx, cy, 0.6, r * 0.32, r, 1.6);
+      b.cyl(cx, cy, 2.2, r, h - 2.2, {}, 14);
+      b.ringLine(cx, cy, 2.2 + (h - 2.2) * 0.5, r, { thin: true }, 14);
+      b.box(cx - r * 0.6, cy - r * 0.6, 0, r * 1.2, r * 1.2, 0.6);
+    }
+  });
+
+  def({
+    type: 'airDoor', name: '防爆风门/通风密闭', cat: 'ug', w: 3.2, d: 3.8, h: 2.8, zone: true,
+    build: function (b, p) {
+      var w = p.w, d = p.d, h = p.h;
+      // 双道风门联锁墙体
+      [0.25, w - 0.65].forEach(function (x) {
+        b.box(x, 0, 0, 0.4, d, h);
+        b.line([[x + 0.4, d * 0.25, 0], [x + 0.4, d * 0.25, h * 0.78], [x + 0.4, d * 0.75, h * 0.78], [x + 0.4, d * 0.75, 0]], { n: [1, 0, 0], cls: 'warnln' });
+        b.line([[x + 0.4, d * 0.5, 0], [x + 0.4, d * 0.5, h * 0.78]], { n: [1, 0, 0], thin: true });
+      });
+    }
+  });
+
   var map = {};
   shapes.forEach(function (s) {
     if (s.layer == null) s.layer = 1;
@@ -779,6 +970,7 @@
    *  折线类工具（自由折线）
    * ===================================================================== */
   var paths = [
+    { ptype: 'roadway', name: '井下巷道/顺槽', width: 2.8, h: 2.4, layer: 1, zone: true, desc: '3D拱形支护巷道/运输顺槽/回风大巷' },
     { ptype: 'road', name: '道路', width: 3, h: 0, layer: 0, zone: false, desc: '路面 + 路缘 + 中心虚线' },
     { ptype: 'rail', name: '铁路专用线', width: 1.6, h: 0, layer: 0, zone: false, desc: '双轨 + 枕木' },
     { ptype: 'belt', name: '皮带走廊/栈桥', width: 1.2, h: 4, h2: 4, layer: 1, zone: true, desc: '架空廊道，可设起止高度' },
@@ -790,10 +982,11 @@
   paths.forEach(function (p) { pmap[p.ptype] = p; });
 
   var cats = [
-    { key: 'coal', name: '煤矿生产区' },
+    { key: 'ug', name: '井下水平与采掘单元' },
+    { key: 'coal', name: '煤矿地面生产区' },
     { key: 'safety', name: '安全与机电设施' },
     { key: 'build', name: '通用建筑与卡口' },
-    { key: 'deco', name: '点缀组件' }
+    { key: 'deco', name: '点缀与地形组件' }
   ];
 
   MS.shapes = { list: shapes, map: map, paths: paths, pathMap: pmap, cats: cats };

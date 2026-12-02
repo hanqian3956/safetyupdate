@@ -415,3 +415,101 @@
 .theme-sketch .ms-handle { fill: #ffffff; }
 .theme-sketch .ms-card, .theme-sketch .ms-legend { box-shadow: 0 4px 16px rgba(15, 23, 42, 0.1); }
 .theme-sketch .ms-alarm:hover { background: rgba(15, 23, 42, 0.04); }
+
+/* =====================================================================
+ *  地表层 / 井下各水平层 切换器（.ms-levels）与 井下巷道样式
+ * ===================================================================== */
+.ms-levels {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  background: var(--ms-panel);
+  border: 1px solid var(--ms-border);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.14);
+  backdrop-filter: blur(8px);
+  z-index: 6;
+  max-width: calc(100% - 340px);
+  overflow-x: auto;
+}
+.ms-lv-btn {
+  position: relative;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--ms-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ms-text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.15s;
+}
+.ms-lv-btn:hover { border-color: var(--ms-accent); color: var(--ms-accent); }
+.ms-lv-btn.on {
+  background: var(--ms-accent);
+  border-color: var(--ms-accent);
+  color: #04121f;
+  font-weight: 600;
+}
+.theme-sketch .ms-lv-btn.on { color: #ffffff; }
+.ms-lv-btn small { opacity: 0.75; font-size: 11px; font-weight: normal; }
+.ms-lv-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+}
+.ms-lv-cnt {
+  padding: 0 5px;
+  height: 16px;
+  line-height: 16px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #ffffff;
+}
+.ms-lv-add {
+  height: 30px;
+  padding: 0 9px;
+  border: 1px dashed var(--ms-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ms-text2);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ms-lv-add:hover { border-color: var(--ms-accent); color: var(--ms-accent); }
+
+/* 井下巷道（p-roadway） */
+.ms-item.p-roadway { --c: #38bdf8; }
+.theme-sketch .ms-item.p-roadway { --c: #4f6b8a; }
+.ms-item.p-roadway.risk-1 { --c: var(--ms-r1); }
+.ms-item.p-roadway.risk-2 { --c: var(--ms-r2); }
+.ms-item.p-roadway.risk-3 { --c: var(--ms-r3); }
+.ms-item.p-roadway.risk-4 { --c: var(--ms-r4); }
+.theme-sketch .ms-item.p-roadway .ms-fl.roadway-floor {
+  fill: color-mix(in srgb, var(--c) 24%, #dfe7f0);
+  fill-opacity: 0.92;
+  stroke: color-mix(in srgb, var(--c) 65%, var(--ms-ink));
+  stroke-width: 1.1;
+}
+.theme-sketch .ms-item.p-roadway .ms-f.roadway-arch {
+  fill: color-mix(in srgb, var(--c) 14%, #ffffff);
+  fill-opacity: 0.72;
+  stroke: color-mix(in srgb, var(--c) 70%, var(--ms-ink));
+  stroke-width: 1;
+}
+.ms-item .ms-l.roadway-rib { stroke-width: 1.05; stroke-opacity: 0.85; }
+.ms-item .ms-l.roadway-flow { stroke-dasharray: 5 4; stroke-width: 1.1; }

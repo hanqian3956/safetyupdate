@@ -27,11 +27,16 @@
   <script src="mine-space/mine-space.js"></script>
   <script src="mine-space/demo-layout.js"></script>
   <script>
-    var KEY = 'mine-space-layout-v2';
+    var KEY = 'mine-space-layout-v3';
     var saved = null;
-    try { saved = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+    try {
+      saved = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem('mine-space-layout-v2'));
+    } catch (e) {}
 
-    var canvasOnly = location.hash === '#canvas';
+    var hparts = location.hash.slice(1).split('&');
+    var canvasOnly = hparts.indexOf('canvas') >= 0;
+    var isPreview = hparts.indexOf('preview') >= 0 || canvasOnly;
+    var initLv = (hparts.filter(function (x) { return x.indexOf('lv=') === 0; })[0] || '').slice(3) || undefined;
     if (canvasOnly) document.documentElement.classList.add('mine-space-canvas-only');
     function syncTheme(layout) {
       if (window.parent === window) return;
@@ -39,7 +44,8 @@
     }
 
     var ms = MineSpace.create('#app', {
-      mode: location.hash === '#preview' || canvasOnly ? 'preview' : 'edit',
+      mode: isPreview ? 'preview' : 'edit',
+      level: initLv,
       readonly: canvasOnly,
       canvasOnly: canvasOnly,
       layout: saved || MineSpace.demoLayout,

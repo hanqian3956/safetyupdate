@@ -13,7 +13,8 @@ const SPACE_THEME_BACKGROUNDS = { sketch: "#eef3f8", dark: "#060c18", blueprint:
 
 function savedSpaceTheme() {
   try {
-    return JSON.parse(window.localStorage.getItem("mine-space-layout-v2") || "null")?.canvas?.theme || "sketch";
+    const layout = window.localStorage.getItem("mine-space-layout-v3") || window.localStorage.getItem("mine-space-layout-v2");
+    return JSON.parse(layout || "null")?.canvas?.theme || "sketch";
   } catch {
     return "sketch";
   }
