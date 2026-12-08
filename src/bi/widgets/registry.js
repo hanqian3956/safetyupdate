@@ -276,9 +276,19 @@ export const WIDGET_TYPES = {
     group: "space",
     size: [640, 360],
     binding: "none",
-    style: { title: "矿山安全空间", description: "点击区域，打开空间组件进行编辑" },
+    style: { title: "矿山安全空间", displayMode: "stack", description: "点击区域，打开空间组件进行编辑" },
     schema: [
       { key: "title", label: "空间名称", control: "text", section: "空间" },
+      {
+        key: "displayMode",
+        label: "井田展示形态",
+        control: "select",
+        options: [
+          ["stack", "多层立体叠层（地表+井下水平）"],
+          ["flat", "平面视角（原空间视图）"],
+        ],
+        section: "空间",
+      },
       { key: "description", label: "说明", control: "textarea", section: "空间" },
     ],
   },

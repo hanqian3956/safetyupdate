@@ -1,0 +1,475 @@
+/*! MineSpace - 井田多层立体叠层视图样式（独立插件，可随时移除回退） */
+
+/* 激活叠层视图时隐藏原生预览叠层，保留左下角面包屑 .ms-space-path */
+.ms-root.ms-stack-active .ms-stage > .ms-svg,
+.ms-root.ms-stack-active .ms-stage > .ms-levels,
+.ms-root.ms-stack-active .ms-stage > .ms-hud,
+.ms-root.ms-stack-active .ms-stage > .ms-drawer,
+.ms-root.ms-stack-active .ms-stage > .ms-sim,
+.ms-root.ms-stack-active .ms-stage > .ms-coord,
+.ms-root.ms-stack-active .ms-stage > .ms-zoombar,
+.ms-root.ms-stack-active .ms-stage > .ms-space-canvas-empty {
+  display: none !important;
+}
+
+/* 顶部左侧轻量入口/切换条（避开 BI 右上角全屏按钮与左下角面包屑） */
+.ms-stack-fab {
+  position: absolute;
+  z-index: 7;
+  top: 8px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px;
+  border: 1px solid var(--ms-border);
+  border-radius: 6px;
+  background: var(--ms-panel);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.16);
+}
+.ms-stack-fab[hidden] { display: none !important; }
+.ms-stack-fab button {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ms-text2);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.15s ease;
+}
+.ms-stack-fab button:hover {
+  color: var(--ms-accent);
+  border-color: color-mix(in srgb, var(--ms-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--ms-accent) 10%, transparent);
+}
+.ms-stack-fab button.on {
+  background: var(--ms-accent);
+  border-color: var(--ms-accent);
+  color: #04121f;
+  font-weight: 600;
+}
+.theme-sketch .ms-stack-fab button.on { color: #ffffff; }
+.ms-stack-fab .ms-stack-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--ms-border);
+}
+
+/* 立体叠层主舞台容器 */
+.ms-stack-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 45% 42%, var(--ms-bg2), var(--ms-bg) 78%);
+}
+.ms-stack-overlay[hidden] { display: none !important; }
+.theme-sketch .ms-stack-overlay {
+  background: radial-gradient(ellipse at 45% 38%, #ffffff, #e6edf5 85%);
+}
+
+/* 左侧/主区 2.5D SVG 叠层舞台 */
+.ms-stack-canvas {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.ms-stack-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+.ms-stack-svg.is-dragging { cursor: grabbing; }
+
+/* 单层岩盘与悬停抽层动画 */
+.ms-stack-layer {
+  transition: opacity 0.22s ease, filter 0.22s ease;
+  cursor: pointer;
+}
+.ms-stack-layer-inner {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ms-stack-layer.is-hovered {
+  opacity: 1;
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.32));
+}
+.ms-stack-layer.is-hovered > .ms-stack-layer-inner {
+  transform: translate(10px, -6px);
+}
+.theme-sketch .ms-stack-layer.is-hovered {
+  filter: drop-shadow(0 8px 14px rgba(15, 23, 42, 0.16));
+}
+.ms-stack-layer.is-dimmed {
+  opacity: 0.08;
+}
+.ms-stack-layer.is-dimmed-above {
+  opacity: 0.05;
+  pointer-events: none;
+}
+.ms-stack-layer.is-dimmed-above > .ms-stack-layer-inner {
+  transform: translate(0, -26px);
+}
+.ms-stack-layer.is-dimmed-below > .ms-stack-layer-inner {
+  transform: translate(0, 18px);
+}
+.ms-stack-layer.is-mock {
+  opacity: 0.78;
+}
+.ms-stack-layer.is-mock.is-hovered {
+  opacity: 1;
+}
+.ms-stack-layer.is-mock.is-dimmed {
+  opacity: 0.05;
+}
+.ms-stack-shaft {
+  transition: opacity 0.2s ease;
+}
+.ms-stack-overlay.has-focus .ms-stack-shaft {
+  opacity: 0.1;
+}
+
+/* 岩盘地质底板样式 */
+.ms-stack-slab .ms-fl.stack-ground {
+  fill: color-mix(in srgb, var(--ms-panel2) 78%, var(--ms-accent) 8%);
+  fill-opacity: 0.88;
+  stroke: color-mix(in srgb, var(--ms-accent) 55%, var(--ms-border));
+  stroke-width: 1.4;
+}
+.ms-stack-layer.is-hovered .ms-stack-slab .ms-fl.stack-ground {
+  stroke: var(--ms-accent);
+  stroke-width: 2;
+  fill-opacity: 0.96;
+}
+.ms-stack-layer.risk-1 .ms-stack-slab .ms-fl.stack-ground { stroke: var(--ms-r1); stroke-opacity: 0.92; }
+.ms-stack-layer.risk-2 .ms-stack-slab .ms-fl.stack-ground { stroke: var(--ms-r2); stroke-opacity: 0.9; }
+.ms-stack-layer.risk-3 .ms-stack-slab .ms-fl.stack-ground { stroke: var(--ms-r3); stroke-opacity: 0.85; }
+.ms-stack-layer.is-mock .ms-stack-slab .ms-fl.stack-ground { stroke-dasharray: 6 4; fill-opacity: 0.56; }
+
+.ms-stack-slab .ms-f.stack-rock:not(.t) {
+  fill: var(--ms-section-rock);
+  fill-opacity: 0.92;
+  stroke: color-mix(in srgb, var(--ms-accent) 34%, var(--ms-section-line));
+  stroke-width: 1;
+}
+.ms-stack-slab .ms-f.stack-rock.t { fill: none; stroke: none; }
+.ms-stack-slab .ms-l.stack-grid {
+  stroke: var(--ms-grid2);
+  stroke-width: 0.7;
+  stroke-opacity: 0.5;
+}
+.ms-stack-slab .ms-l.stack-strata {
+  stroke: var(--ms-section-line);
+  stroke-opacity: 0.45;
+  stroke-dasharray: 4 3;
+}
+
+.theme-sketch .ms-stack-slab .ms-fl.stack-ground {
+  fill: #f6f9fc;
+  fill-opacity: 0.94;
+  stroke: #94a3b8;
+}
+.theme-sketch .ms-stack-layer.is-surface .ms-stack-slab .ms-fl.stack-ground {
+  fill: #f2f7f4;
+}
+.theme-sketch .ms-stack-layer.is-ug .ms-stack-slab .ms-fl.stack-ground {
+  fill: #ece7dc;
+}
+.theme-sketch .ms-stack-layer.is-hovered .ms-stack-slab .ms-fl.stack-ground {
+  stroke: var(--ms-accent);
+}
+.theme-sketch .ms-stack-slab .ms-f.stack-rock:not(.t) {
+  fill: #b8afa0;
+  stroke: #7b8794;
+}
+
+/* 井下采区色块（在水平层岩盘上） */
+.ms-stack-district {
+  fill: color-mix(in srgb, var(--dc, var(--ms-accent)) 18%, transparent);
+  stroke: var(--dc, var(--ms-accent));
+  stroke-width: 1.3;
+  stroke-opacity: 0.85;
+  vector-effect: non-scaling-stroke;
+}
+/* 立体叠层内组件与空间名称标牌（随视图反向缩放保持清晰可读） */
+.ms-stack-tag { pointer-events: none; }
+.ms-stack-tag rect {
+  fill: var(--ms-panel);
+  stroke: color-mix(in srgb, var(--dc, var(--ms-border)) 72%, transparent);
+  stroke-width: 1;
+  fill-opacity: 0.88;
+}
+.ms-stack-tag text {
+  fill: var(--ms-text);
+  font-size: 10px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+.ms-stack-tag.is-district rect {
+  stroke: var(--dc, var(--ms-accent));
+  stroke-width: 1.2;
+}
+.ms-stack-tag.is-district text { font-size: 11px; }
+.ms-stack-tag.is-layer-title rect {
+  fill: color-mix(in srgb, var(--dc, var(--ms-accent)) 22%, var(--ms-panel));
+  stroke: var(--dc, var(--ms-accent));
+  stroke-width: 1.3;
+  fill-opacity: 0.94;
+}
+.ms-stack-tag.is-layer-title text { font-size: 11px; font-weight: 700; }
+.ms-stack-tag.is-comp { opacity: 0.86; transition: opacity 0.2s ease; }
+.ms-stack-layer.is-hovered .ms-stack-tag.is-comp { opacity: 1; }
+.theme-sketch .ms-stack-tag rect {
+  fill: #ffffff;
+  fill-opacity: 0.94;
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.14));
+}
+.theme-sketch .ms-stack-tag text { fill: #1e293b; }
+
+/* 贯通立井井筒与垂向气流/提升动画 */
+.ms-stack-shaft-shell {
+  fill: color-mix(in srgb, var(--ms-accent) 12%, transparent);
+  stroke: var(--ms-accent);
+  stroke-width: 1.1;
+  stroke-opacity: 0.55;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.ms-stack-shaft-core {
+  stroke: var(--ms-accent);
+  stroke-width: 1.5;
+  stroke-opacity: 0.72;
+  stroke-dasharray: 6 6;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+  animation: ms-shaft-flow 2.4s linear infinite;
+}
+.ms-stack-shaft-core.is-vent {
+  stroke: var(--ms-section-air, #38bdf8);
+  animation-direction: reverse;
+}
+@keyframes ms-shaft-flow {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: 24; }
+}
+.ms-stack-shaft-ring {
+  fill: color-mix(in srgb, var(--ms-accent) 20%, transparent);
+  stroke: var(--ms-accent);
+  stroke-width: 1.3;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+/* SVG 内的层标题标牌与引线 */
+.ms-stack-leader line {
+  stroke: var(--ms-border);
+  stroke-width: 1.1;
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+.ms-stack-leader.is-hovered line {
+  stroke: var(--ms-accent);
+  stroke-dasharray: none;
+}
+.ms-stack-leader circle {
+  fill: var(--lc, var(--ms-accent));
+  stroke: var(--ms-bg);
+  stroke-width: 1.5;
+}
+
+/* 右侧标高分层导览栏 */
+.ms-stack-rail {
+  flex: none;
+  width: 184px;
+  padding: 44px 10px 12px 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  z-index: 4;
+  pointer-events: none;
+}
+.ms-stack-rail-head {
+  padding: 0 4px 2px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--ms-text2);
+  font-size: 11px;
+}
+.ms-stack-rail-head strong {
+  color: var(--ms-text);
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ms-stack-rail-list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 12px;
+}
+/* 左侧井深垂直刻度线 */
+.ms-stack-rail-list::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 12px;
+  bottom: 12px;
+  width: 2px;
+  border-radius: 1px;
+  background: linear-gradient(180deg, var(--ms-accent), color-mix(in srgb, var(--ms-accent) 28%, transparent));
+}
+
+.ms-stack-card {
+  position: relative;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--ms-border);
+  border-radius: 6px;
+  background: var(--ms-panel);
+  backdrop-filter: blur(8px);
+  color: var(--ms-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: all 0.2s ease;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.14);
+}
+.theme-sketch .ms-stack-card {
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
+}
+.ms-stack-card::before {
+  content: "";
+  position: absolute;
+  left: -12px;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: var(--rc, var(--ms-accent));
+  border: 2px solid var(--ms-bg);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--rc, var(--ms-accent)) 28%, transparent);
+}
+.ms-stack-card:hover,
+.ms-stack-card.is-hovered {
+  border-color: var(--ms-accent);
+  background: color-mix(in srgb, var(--ms-accent) 12%, var(--ms-panel));
+  transform: translateX(-3px);
+}
+.ms-stack-card.is-mock {
+  border-style: dashed;
+  opacity: 0.82;
+}
+.ms-stack-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.ms-stack-card-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ms-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ms-stack-card-elev {
+  flex: none;
+  font-size: 10px;
+  font-family: Menlo, Consolas, monospace;
+  color: var(--ms-accent);
+  background: color-mix(in srgb, var(--ms-accent) 12%, transparent);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+.ms-stack-card-meta {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--ms-text2);
+}
+.ms-stack-card-badge {
+  flex: none;
+  padding: 0 5px;
+  height: 16px;
+  line-height: 16px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--rc, #10b981);
+}
+.ms-stack-card-safe {
+  color: #10b981;
+  font-weight: 500;
+}
+
+/* 底部悬停状态浮条 */
+.ms-stack-tip {
+  position: absolute;
+  z-index: 6;
+  right: 194px;
+  bottom: 10px;
+  padding: 4px 10px;
+  border: 1px solid var(--ms-border);
+  border-radius: 5px;
+  background: var(--ms-panel);
+  backdrop-filter: blur(6px);
+  color: var(--ms-text2);
+  font-size: 11px;
+  pointer-events: none;
+  white-space: nowrap;
+  max-width: calc(100% - 220px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ms-stack-tip b { color: var(--ms-text); font-weight: 600; }
+
+/* 紧凑小屏/BI 卡片适配 */
+html.mine-space-canvas-only .ms-stack-rail {
+  width: 158px;
+  padding: 42px 8px 34px 4px;
+  gap: 6px;
+}
+html.mine-space-canvas-only .ms-stack-card {
+  padding: 6px 8px;
+}
+html.mine-space-canvas-only .ms-stack-tip {
+  right: 164px;
+  bottom: 8px;
+  font-size: 10px;
+}
+@media (max-width: 560px) {
+  .ms-stack-rail { width: 132px; }
+  .ms-stack-tip { display: none; }
+}

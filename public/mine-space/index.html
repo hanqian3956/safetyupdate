@@ -4,17 +4,21 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>矿山安全空间态势组件 - 编辑器</title>
-  <link rel="stylesheet" href="mine-space/mine-space.css">
+  <link rel="stylesheet" href="mine-space/mine-space.css?v=space-labels">
+  <!-- minefield-stack:begin -->
+  <link rel="stylesheet" href="mine-space/minefield-stack.css?v=minefield-stack">
+  <!-- minefield-stack:end -->
   <style>
     html, body { margin: 0; height: 100%; background: #060c18; }
     #app { position: fixed; inset: 0; }
     /* 供 BI 大屏嵌入：仅保留空间画布，不展示外围的控制与信息区域。 */
     html.mine-space-canvas-only .ms-root { min-height: 0; }
+    html.mine-space-canvas-only .ms-space-path:not([hidden]) { bottom: 6px; left: 6px; max-width: calc(100% - 12px); }
     html.mine-space-canvas-only .ms-toolbar,
+    html.mine-space-canvas-only .ms-levels,
     html.mine-space-canvas-only .ms-hud,
     html.mine-space-canvas-only .ms-drawer,
     html.mine-space-canvas-only .ms-sim,
-    html.mine-space-canvas-only .ms-legend,
     html.mine-space-canvas-only .ms-coord,
     html.mine-space-canvas-only .ms-zoombar { display: none !important; }
   </style>
@@ -24,19 +28,47 @@
 
   <script src="mine-space/iso.js"></script>
   <script src="mine-space/shapes.js"></script>
-  <script src="mine-space/mine-space.js"></script>
+  <script src="mine-space/mine-space.js?v=space-labels-v3"></script>
   <script src="mine-space/demo-layout.js"></script>
+  <!-- minefield-stack:begin -->
+  <script src="mine-space/minefield-stack.js?v=shared-surface"></script>
+  <!-- minefield-stack:end -->
   <script>
     var KEY = 'mine-space-layout-v3';
-    var saved = null;
-    try {
-      saved = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem('mine-space-layout-v2'));
-    } catch (e) {}
+    var LEGACY_KEY = 'mine-space-layout-v2';
+    var SPACE_PREFIX = 'mine-space-scene:';
+    var THEME_KEY = 'mine-space-theme';
+    var ENTRY_SPACE_KEY = 'mine-space-entry-space';
+    function storedLayout(key) {
+      try {
+        return JSON.parse(localStorage.getItem(key));
+      } catch (e) {
+        return null;
+      }
+    }
+    function sceneKey(id) { return SPACE_PREFIX + (id || 'overview'); }
+    function readEntrySpace() {
+      try { return localStorage.getItem(ENTRY_SPACE_KEY) || ''; } catch (e) { return ''; }
+    }
+    function readLayout() { return storedLayout(KEY) || storedLayout(LEGACY_KEY) || MineSpace.demoLayout; }
+    function readCanvasLayout() { return storedLayout(sceneKey(readEntrySpace())) || storedLayout(sceneKey('')) || readLayout(); }
+    function readSpaceTheme() {
+      var theme;
+      var themes = ['sketch', 'dark', 'blueprint'];
+      try { theme = localStorage.getItem(THEME_KEY); } catch (e) {}
+      if (themes.indexOf(theme) >= 0) return theme;
+      theme = (readCanvasLayout().canvas || {}).theme;
+      return themes.indexOf(theme) >= 0 ? theme : 'sketch';
+    }
 
     var hparts = location.hash.slice(1).split('&');
     var canvasOnly = hparts.indexOf('canvas') >= 0;
+    var canvasDrill = canvasOnly && hparts.indexOf('drill') >= 0;
+    var embeddedEditor = !canvasOnly && window.parent !== window && new URLSearchParams(location.search).get('embedded') === '1';
     var isPreview = hparts.indexOf('preview') >= 0 || canvasOnly;
     var initLv = (hparts.filter(function (x) { return x.indexOf('lv=') === 0; })[0] || '').slice(3) || undefined;
+    var yawStr = (hparts.filter(function (x) { return x.indexOf('yaw=') === 0; })[0] || '').slice(4);
+    var initYaw = yawStr !== '' && isFinite(parseFloat(yawStr)) ? parseFloat(yawStr) : undefined;
     if (canvasOnly) document.documentElement.classList.add('mine-space-canvas-only');
     function syncTheme(layout) {
       if (window.parent === window) return;
@@ -46,14 +78,83 @@
     var ms = MineSpace.create('#app', {
       mode: isPreview ? 'preview' : 'edit',
       level: initLv,
+      yaw: initYaw,
+      theme: readSpaceTheme(),
+      entrySpace: readEntrySpace(),
       readonly: canvasOnly,
       canvasOnly: canvasOnly,
-      layout: saved || MineSpace.demoLayout,
+      canvasDrill: canvasDrill,
+      layout: canvasOnly ? readCanvasLayout() : readLayout(),
       alarms: MineSpace.demoAlarms,
-      onChange: function (layout) { localStorage.setItem(KEY, JSON.stringify(layout)); syncTheme(layout); },
+      onClose: embeddedEditor ? function () {
+        window.parent.postMessage({ source: 'mine-space', type: 'close-editor' }, window.location.origin);
+      } : null,
+      getSpaceLayout: function (id, node, firstRoot) {
+        return storedLayout(sceneKey(id)) || (firstRoot ? storedLayout(KEY) || storedLayout(LEGACY_KEY) : null);
+      },
+      onThemeChange: function (theme) {
+        try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
+        syncTheme(ms.getLayout());
+      },
+      onEntrySpaceChange: function (spaceId) {
+        try { localStorage.setItem(ENTRY_SPACE_KEY, spaceId || ''); } catch (e) {}
+      },
+      onChange: function (layout, spaceId) {
+        localStorage.setItem(spaceId === undefined ? KEY : sceneKey(spaceId), JSON.stringify(layout));
+        syncTheme(layout);
+        if (stackView) stackView.sync();
+      },
       onSelectZone: function (info) { console.log('[区域点击]', info); },
       onAlarmClick: function (alarm) { console.log('[报警点击]', alarm); },
       onAlarmClear: function (alarm) { console.log('[消警]', alarm); }
+    });
+    // minefield-stack:begin
+    var viewParam = (hparts.filter(function (x) { return x.indexOf('view=') === 0; })[0] || '').slice(5);
+    var stackView = window.MineSpaceStack && window.MineSpaceStack.attach(ms, {
+      canvasOnly: canvasOnly,
+      canvasDrill: canvasDrill,
+      stackOnOverview: canvasOnly,
+      defaultEnabled: viewParam !== 'flat',
+      demoAlarms: MineSpace.demoAlarms
+    });
+    window.msStack = stackView;
+    // minefield-stack:end
+    window.addEventListener('storage', function (event) {
+      if (event.storageArea !== window.localStorage) return;
+      var syncPreference = event.key === THEME_KEY || event.key === null;
+      var syncEntry = event.key === ENTRY_SPACE_KEY || event.key === null;
+      var syncLayout = canvasOnly && (event.key === KEY || event.key === LEGACY_KEY || event.key === null || (event.key && event.key.indexOf(SPACE_PREFIX) === 0));
+      if (syncPreference) ms.setTheme(readSpaceTheme(), true);
+      if (syncEntry) ms.setEntrySpace(readEntrySpace(), true);
+      if (syncLayout && !syncEntry) {
+        if (!ms.reloadSpaceLayout()) ms.setLayout(readCanvasLayout());
+        if (initYaw !== undefined) ms.setRotation(initYaw, false);
+      }
+      if (syncPreference || syncEntry || syncLayout) {
+        syncTheme(ms.getLayout());
+        if (stackView) stackView.sync();
+      }
+    });
+    if (window.parent !== window) window.addEventListener('message', function (event) {
+      if (event.origin !== window.location.origin || event.source !== window.parent) return;
+      var data = event.data;
+      if (data && data.source === 'workbench' && data.type === 'space-structure') {
+        ms.setSpaceTree(data.nodes);
+        if (stackView) stackView.setSpaceTree(data.nodes);
+        syncTheme(ms.getLayout());
+      }
+      if (data && data.source === 'workbench' && data.type === 'stack-mode' && stackView) {
+        stackView.setEnabled(!!data.enabled);
+      }
+    });
+    if (canvasDrill && window.parent !== window) window.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape') return;
+      try {
+        var spaceInViewport = window.frameElement && window.frameElement.parentElement.hasAttribute('popover');
+        if (spaceInViewport || !window.parent.document.fullscreenElement) {
+          window.parent.postMessage({ source: 'mine-space', type: spaceInViewport ? 'exit-space-viewport' : 'exit-preview' }, window.location.origin);
+        }
+      } catch (e) { /* Only the same-origin BI preview can be closed here. */ }
     });
     syncTheme(ms.getLayout());
     window.ms = ms; // 方便在控制台调试：ms.addAlarm({...})

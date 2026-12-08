@@ -111,7 +111,7 @@ export function ScreenStage({ screen, scale, riskAlerts = [] }) {
     >
       <div
         className={theme.dark ? "bi-stage is-dark" : "bi-stage is-light"}
-        style={{ ...stageStyle(screen), transform: `scale(${scale})` }}
+        style={{ ...stageStyle(screen), transform: `scale(${scale})`, "--bi-space-control-scale": 1 / scale }}
       >
         {screen.widgets.map((widget) => {
           const isRightTicker = hasRiskAlerts && widget.type === "ticker" && widget.x >= screen.width * 0.7 && widget.y < 160;

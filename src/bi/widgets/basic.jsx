@@ -1,10 +1,13 @@
 // Widgets that are plain DOM rather than ECharts: numbers, lists, text and decoration.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { FullScreenMaximize24Regular, FullScreenMinimize24Regular } from "@fluentui/react-icons";
 import { getField } from "../data/datasets.js";
 import { resolveTimeRange, runQuery } from "../query/engine.js";
 import { formatCell, formatDateTime, formatNumber, formatPercent } from "../query/format.js";
 import { useAggregate, useCategoryClick, useDetail, useRuntime } from "../runtime/runtime.jsx";
+import { notify } from "../ui.jsx";
+import { SPACE_STRUCTURE_KEY, sendSpaceStructure } from "../../space-structure-data.js";
 
 const NO_DIMENSIONS = { dimensions: [] };
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
@@ -13,7 +16,11 @@ const SPACE_THEME_BACKGROUNDS = { sketch: "#eef3f8", dark: "#060c18", blueprint:
 
 function savedSpaceTheme() {
   try {
-    const layout = window.localStorage.getItem("mine-space-layout-v3") || window.localStorage.getItem("mine-space-layout-v2");
+    const theme = window.localStorage.getItem("mine-space-theme");
+    if (theme === "sketch" || theme === "dark" || theme === "blueprint") return theme;
+    const layout = window.localStorage.getItem("mine-space-scene:overview")
+      || window.localStorage.getItem("mine-space-layout-v3")
+      || window.localStorage.getItem("mine-space-layout-v2");
     return JSON.parse(layout || "null")?.canvas?.theme || "sketch";
   } catch {
     return "sketch";
@@ -453,27 +460,107 @@ export function ImageWidget({ widget }) {
 
 export function SpaceWidget({ widget }) {
   const { style } = widget;
+  const { interactive } = useRuntime();
+  const spaceRef = useRef(null);
   const frameRef = useRef(null);
   const [theme, setTheme] = useState(savedSpaceTheme);
+  const [nativeFullscreen, setNativeFullscreen] = useState(false);
+  const [viewportFullscreen, setViewportFullscreen] = useState(false);
+  const fullscreen = nativeFullscreen || viewportFullscreen;
+  function exitViewportFullscreen() {
+    const space = spaceRef.current;
+    if (!space?.hasAttribute("popover")) return;
+    space.hidePopover();
+    space.removeAttribute("popover");
+    setViewportFullscreen(false);
+  }
+  useEffect(() => {
+    if (!interactive) return;
+    const syncFullscreen = () => setNativeFullscreen(document.fullscreenElement === spaceRef.current);
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    return () => document.removeEventListener("fullscreenchange", syncFullscreen);
+  }, [interactive]);
+  useEffect(() => {
+    if (!viewportFullscreen) return;
+    const onKeyDown = (event) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      exitViewportFullscreen();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [viewportFullscreen]);
+  const toggleFullscreen = async () => {
+    const space = spaceRef.current;
+    if (!space) return;
+    if (viewportFullscreen) {
+      exitViewportFullscreen();
+      return;
+    }
+    if (document.fullscreenElement === space) {
+      await document.exitFullscreen().catch(() => notify("无法退出空间全屏", "error"));
+      return;
+    }
+    try {
+      await space.requestFullscreen();
+    } catch {
+      if (!space.showPopover || !space.isConnected) {
+        notify("当前浏览器不允许空间全屏", "error");
+        return;
+      }
+      // Keep the live iframe mounted so its current drill-down level is preserved.
+      space.setAttribute("popover", "manual");
+      space.showPopover();
+      setViewportFullscreen(true);
+    }
+  };
   useEffect(() => {
     const onMessage = (event) => {
-      if (event.origin !== window.location.origin || event.data?.source !== "mine-space" || event.data?.type !== "theme") return;
-      setTheme(event.data.theme || "sketch");
+      if (event.origin !== window.location.origin || event.source !== frameRef.current?.contentWindow || event.data?.source !== "mine-space") return;
+      if (event.data.type === "theme") setTheme(event.data.theme || "sketch");
+      if (event.data.type === "exit-space-viewport") exitViewportFullscreen();
+    };
+    const onStorage = (event) => {
+      if (event.storageArea === window.localStorage && (event.key === SPACE_STRUCTURE_KEY || event.key === null)) {
+        sendSpaceStructure(frameRef.current);
+      }
     };
     window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
+  const stackEnabled = style.displayMode !== "flat";
+  useEffect(() => {
+    frameRef.current?.contentWindow?.postMessage(
+      { source: "workbench", type: "stack-mode", enabled: stackEnabled },
+      window.location.origin,
+    );
+  }, [stackEnabled]);
   return (
-    <div className="bi-space-widget" style={{ "--bi-space-preview-bg": SPACE_THEME_BACKGROUNDS[theme] ?? SPACE_THEME_BACKGROUNDS.sketch }}>
+    <div ref={spaceRef} className="bi-space-widget" style={{ "--bi-space-preview-bg": SPACE_THEME_BACKGROUNDS[theme] ?? SPACE_THEME_BACKGROUNDS.sketch }}>
       <iframe
-        key={theme}
         ref={frameRef}
-        className="bi-space-widget__preview"
+        className={`bi-space-widget__preview${interactive ? " is-interactive" : ""}`}
         title={`${style.title || "矿山安全空间"}预览`}
-        src={`${import.meta.env.BASE_URL}mine-space/index.html#canvas`}
-        tabIndex={-1}
+        src={`${import.meta.env.BASE_URL}mine-space/index.html?v=space-labels-v3#canvas${interactive ? "&drill" : ""}&view=${stackEnabled ? "stack" : "flat"}`}
+        onLoad={(event) => {
+          sendSpaceStructure(event.currentTarget);
+          event.currentTarget.contentWindow?.postMessage(
+            { source: "workbench", type: "stack-mode", enabled: stackEnabled },
+            window.location.origin,
+          );
+        }}
+        tabIndex={interactive ? 0 : -1}
       />
-      <em>点击编辑</em>
+      {interactive ? (
+        <button type="button" className="bi-space-widget__fullscreen" aria-label={fullscreen ? "退出空间全屏" : "空间全屏"} onClick={toggleFullscreen}>
+          {fullscreen ? <FullScreenMinimize24Regular /> : <FullScreenMaximize24Regular />}
+          {fullscreen ? "退出全屏" : "全屏"}
+        </button>
+      ) : <em>点击编辑</em>}
     </div>
   );
 }

@@ -64,6 +64,7 @@ import sourceDynamicsPrototypeHtml from "../xiaodong/新动态.html?raw";
 import warningTaskFilterBridge from "./scenario/bridges/warning-task-filter.js?raw";
 import { createTemplateMessageMocks } from "./message-template-mocks";
 import MinePrevention from "./MinePrevention";
+import SpaceStructure from "./SpaceStructure";
 import { MINE_APP_NAME, mineMenu } from "./mine-prevention-data";
 import WorkPermit from "./WorkPermit";
 import { WORK_PERMIT_APP_NAME, permitTypes, workPermitMenu } from "./work-permit-data";
@@ -7136,6 +7137,10 @@ const settingsItems = [
   },
 ];
 
+const settingsMenuGroups = {
+  系统设置: ["组织用户", "角色权限", "菜单管理", "字典管理", "企业设置"],
+};
+
 function appendOrganizationNode(nodes, parentId, node) {
   return nodes.map((item) =>
     item.id === parentId
@@ -10988,6 +10993,7 @@ function EnterpriseSettings({ branding, onBrandingChange, onAction }) {
             <button type="button" onClick={() => setIconPickerOpen(true)}>管理图标</button>
           </div>
         </section>
+        <SpaceStructure />
       </div>
       {uploadError ? <p className="enterprise-upload-error" role="alert">{uploadError}</p> : null}
       {iconPickerOpen ? (
@@ -11354,10 +11360,7 @@ function SettingsPage({
   const [selected, setSelected] = useState(initialSelected);
   const [organizations, setOrganizations] = useState(() => structuredClone(mockOrganizationTree));
   const [users, setUsers] = useState(() => structuredClone(mockOrganizationUsers));
-  const [worksheetExpanded, setWorksheetExpanded] = useState(false);
-  const [processExpanded, setProcessExpanded] = useState(false);
-  const [taskExpanded, setTaskExpanded] = useState(false);
-  const [systemExpanded, setSystemExpanded] = useState(false);
+  const [expandedMenu, setExpandedMenu] = useState(null);
   const worksheetMenus = [
     { label: "工作表单", module: "form" },
   ];
@@ -11381,7 +11384,6 @@ function SettingsPage({
     : taskPageMenus.find((entry) => entry.label === selected);
   const warningPageMenu =
     selected === "预警" ? { label: "预警", view: "warning-rule" } : null;
-  const systemSettingsMenus = ["组织用户", "角色权限", "菜单管理", "字典管理", "企业设置"];
   const item =
     settingsItems.find((entry) => entry.label === selected) ??
     worksheetMenu ??
@@ -11444,27 +11446,6 @@ function SettingsPage({
   const isTaskPageSetting = Boolean(taskPageMenu);
   const isWarningPageSetting = Boolean(warningPageMenu);
   const isProcessPageSetting = Boolean(processMenu);
-  const isSystemSetting = systemSettingsMenus.includes(selected);
-  const toggleSettingsSubmenu = (menu) => {
-    const expanded =
-      menu === "worksheet"
-        ? !worksheetExpanded
-        : menu === "process"
-          ? !processExpanded
-          : menu === "task"
-            ? !taskExpanded
-            : !systemExpanded;
-
-    setWorksheetExpanded(menu === "worksheet" && expanded);
-    setProcessExpanded(menu === "process" && expanded);
-    setTaskExpanded(menu === "task" && expanded);
-    setSystemExpanded(menu === "system" && expanded);
-
-    if (!expanded) return;
-    if (menu === "worksheet") setSelected("工作表单");
-    if (menu === "process") setSelected("流程中心");
-    if (menu === "task") setSelected("任务模版");
-  };
   return (
     <section className="settings-page" aria-labelledby="settings-title">
       <div className="settings-layout">
@@ -11474,34 +11455,27 @@ function SettingsPage({
             <span>设置中心</span>
           </header>
           <nav>
-            {settingsItems.map(({ label, icon: MenuIcon }) =>
-              ["工作表", "任务", "流程", "预警"].includes(label) ? (
-                <button
-                  key={label}
-                  className={selected === label ? "active" : ""}
-                  onClick={() => setSelected(label)}
-                >
-                  <MenuIcon />
-                  <span>{label}</span>
-                </button>
-              ) : label === "系统设置" ? (
+            {settingsItems.map(({ label, icon: MenuIcon }) => {
+              const children = settingsMenuGroups[label];
+              const expanded = expandedMenu === label;
+              return children?.length ? (
                 <div className="settings-menu-group" key={label}>
                   <button
                     className={`settings-parent-menu ${
-                      isSystemSetting ? "active" : ""
+                      children.includes(selected) ? "active" : ""
                     }`}
-                    onClick={() => toggleSettingsSubmenu("system")}
-                    aria-expanded={systemExpanded}
+                    onClick={() => setExpandedMenu((current) => current === label ? null : label)}
+                    aria-expanded={expanded}
                   >
                     <MenuIcon />
                     <span>{label}</span>
                     <ChevronRight24Regular
-                      className={systemExpanded ? "expanded" : ""}
+                      className={expanded ? "expanded" : ""}
                     />
                   </button>
-                  {systemExpanded ? (
+                  {expanded ? (
                     <div className="settings-submenu-list">
-                      {systemSettingsMenus.map((entry) => (
+                      {children.map((entry) => (
                         <button
                           key={entry}
                           className={selected === entry ? "active" : ""}
@@ -11517,14 +11491,16 @@ function SettingsPage({
                 <button
                   key={label}
                   className={selected === label ? "active" : ""}
-                  onClick={() => setSelected(label)}
+                  onClick={() => {
+                    setExpandedMenu(null);
+                    setSelected(label);
+                  }}
                 >
                   <MenuIcon />
                   <span>{label}</span>
-                  {label === "动态号管理" ? null : <ChevronRight24Regular />}
                 </button>
-              ),
-            )}
+              );
+            })}
           </nav>
         </aside>
         <div className="settings-content">

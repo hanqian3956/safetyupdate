@@ -221,3 +221,15 @@ function emergencyScreen() {
 export function buildTemplates() {
   return [safetyScreen(), deviceScreen(), productionScreen(), emergencyScreen()];
 }
+
+export const SPACE_WORKSPACE_ID = "tpl-space-workspace";
+
+export function buildSpaceWorkspace() {
+  const screen = createScreen({
+    id: SPACE_WORKSPACE_ID,
+    name: "矿山安全空间",
+    description: "点击大屏中的空间组件，进入空间编辑器。",
+  });
+  screen.widgets = [createWidget("space", { id: `${screen.id}-w1`, w: screen.width, h: screen.height })];
+  return screen;
+}

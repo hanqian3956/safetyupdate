@@ -70,7 +70,7 @@
     cDir: 1, cxOff: 12, cyOff: -8
   });
   S('silo', '井口原煤仓', 26.5, 14.2, 4.4, 2.2, 8.5, 'ZONE-SHAFT-1', 1, {
-    sensors: '仓温 T-01, 料位 LV-01'
+    sensors: '仓温 T-01, 料位 LV-01', showLabel: true
   });
   S('explosive', '火工品仓库', 11, 33, 9, 6.2, 3.8, 'ZONE-EXP', 2, {
     sensors: '红外对射 IR-01, 温湿度 TH-02, 视频 08', owner: '保卫科 王队', phone: '0351-6001110',
@@ -155,7 +155,7 @@
   S('shaftStation', '一号井井底马头门', 14.5, 13.5, 10.5, 7.5, 12.5, 'ZONE-UG1-STATION', 4, {
     sensors: '操车系统, 井底信号闭锁, 人员定位分站 G-01', owner: '运输区'
   });
-  S('ugBunker', '一水平主煤仓', 24.5, 14, 3.8, 3.8, 7.5, 'ZONE-UG1-STATION', 4);
+  S('ugBunker', '一水平主煤仓', 24.5, 14, 3.8, 3.8, 7.5, 'ZONE-UG1-STATION', 4, { showLabel: true });
   S('ugSubstation', '一水平中央变电所', 12.5, 27.5, 7.5, 4.5, 3.2, 'ZONE-UG1-PUMP', 4, {
     sensors: '高防开关馈电状态, 硐室温度 T-31'
   });
@@ -166,7 +166,7 @@
     sensors: '室压正压传感器, O2/CO2/CH4 监测, 压风供氧阀', owner: '通防科'
   });
   S('airDoor', '1101 联巷防爆风门', 42, 32.1, 3.2, 3.8, 2.8, 'ZONE-UG1-GATEWAY', 3, {
-    sensors: '风门开闭传感器, 压差传感器 DP-11', cDir: 1, cxOff: 12, cyOff: -4
+    sensors: '风门开闭传感器, 压差传感器 DP-11', cDir: 1, cxOff: 12, cyOff: -4, showLabel: true
   });
 
   /* =====================================================================
@@ -190,13 +190,13 @@
     width: 3.0, h: 2.6, zoneId: 'ZONE-UG2-MAIN', baseRisk: 4, showLabel: true
   });
   P('roadway', '2101 运输顺槽', [[30, 32], [50, 32], [50, 25]], {
-    width: 2.8, h: 2.4, zoneId: 'ZONE-UG2-2101', baseRisk: 3, showLabel: false
+    width: 2.8, h: 2.4, zoneId: 'ZONE-UG2-2101', baseRisk: 3, showLabel: true
   });
   P('roadway', '2101 回风顺槽', [[30, 25], [35, 25]], {
     width: 2.6, h: 2.4, zoneId: 'ZONE-UG2-2101', baseRisk: 3, showLabel: false
   });
   P('roadway', '2103 掘进顺槽', [[30, 44], [37, 44]], {
-    width: 2.6, h: 2.4, zoneId: 'ZONE-UG2-2103', baseRisk: 4, showLabel: false
+    width: 2.6, h: 2.4, zoneId: 'ZONE-UG2-2103', baseRisk: 4, showLabel: true
   });
 
   S('longwall', '2101 智能化综采机组', 34.5, 14, 16, 8.2, 3.5, 'ZONE-UG2-2101', 3, {
@@ -209,7 +209,7 @@
   });
   S('shaftStation', '二水平暗井车场', 14.5, 16.5, 10, 7.5, 11.5, 'ZONE-UG2-STATION', 4);
   S('ugPumpHouse', '二水平中央水泵房', 13.5, 34.5, 9, 5.5, 3.5, 'ZONE-UG2-PUMP', 4);
-  S('ugBunker', '二采区煤仓', 23.2, 35, 3.8, 3.8, 7.5, 'ZONE-UG2-PUMP', 4);
+  S('ugBunker', '二采区煤仓', 23.2, 35, 3.8, 3.8, 7.5, 'ZONE-UG2-PUMP', 4, { showLabel: true });
 
   window.MineSpace = window.MineSpace || {};
   window.MineSpace.demoLayout = {

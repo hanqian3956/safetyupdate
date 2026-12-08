@@ -38,6 +38,15 @@ const isTyping = () => {
 function PreviewOverlay({ screen, onClose }) {
   const hostRef = useRef(null);
   const scale = useFitScale(hostRef, screen.width, screen.height, 0, "contain");
+  useEffect(() => {
+    const onMessage = (event) => {
+      if (document.fullscreenElement || event.origin !== window.location.origin || event.data?.source !== "mine-space" || event.data?.type !== "exit-preview") return;
+      const frames = hostRef.current?.querySelectorAll(".bi-space-widget__preview.is-interactive");
+      if (frames && Array.from(frames).some((frame) => frame.contentWindow === event.source)) onClose();
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [onClose]);
   return (
     <div className="bi-preview" ref={hostRef}>
       <ScreenRuntime screen={screen} mode="view">
@@ -215,7 +224,7 @@ export function Designer({ screen: initialScreen, onClose }) {
       }
       if (actions.blocked) return;
       if (actions.previewing) {
-        if (key === "escape") setPreviewing(false);
+        if (key === "escape" && !document.fullscreenElement) setPreviewing(false);
         return;
       }
       if (isTyping()) return;

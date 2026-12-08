@@ -602,8 +602,175 @@
     }
   });
 
+  /* =====================================================================
+   *  零、区域组件（煤田 / 井田 / 水平 / 采区 / 区段 / 工作面 / 矩形区域框）
+   * ===================================================================== */
+  // 角标 L 形立柱辅助
+  Bp.cornerTicks = function (w, d, len, h, o) {
+    var L = Math.min(len, w * 0.25, d * 0.25);
+    [[0, 0, 1, 1], [w, 0, -1, 1], [w, d, -1, -1], [0, d, 1, -1]].forEach(function (c) {
+      this.line([[c[0] + c[2] * L, c[1], 0], [c[0], c[1], 0], [c[0], c[1] + c[3] * L, 0]], ext(o, { w: 1.8 }));
+      if (h > 0) {
+        this.pole(c[0], c[1], 0, h, ext(o, { w: 1.6 }));
+        this.line([[c[0] + c[2] * L * 0.6, c[1], h], [c[0], c[1], h], [c[0], c[1] + c[3] * L * 0.6, h]], ext(o, { thin: true }));
+      }
+    }, this);
+    return this;
+  };
+
   def({
-    type: 'zone', name: '区域框(矩形)', cat: 'build', w: 14, d: 10, h: 0, zone: true, layer: 0,
+    type: 'coalfield', name: '煤田', cat: 'zone', w: 36, d: 28, h: 1.2, zone: true, isRegion: true, layer: 0, sub: -6,
+    build: function (b, p) {
+      var w = p.w, d = p.d, h = p.h, m = Math.min(1.4, w * 0.05, d * 0.05);
+      // 煤田大尺度切角地质盆地边界
+      var outer = [[m, 0, 0], [w - m, 0, 0], [w, m, 0], [w, d - m, 0], [w - m, d, 0], [m, d, 0], [0, d - m, 0], [0, m, 0]];
+      b.flat(outer, { cls: 'zonefill' });
+      // 内缩双线边界（地质勘探界线）
+      var ins = m * 0.9;
+      b.line([[ins, ins, 0], [w - ins, ins, 0], [w - ins, d - ins, 0], [ins, d - ins, 0]], { close: true, dash: true, thin: true });
+      // 煤层走向地质等高参考线
+      for (var k = 1; k <= 3; k++) {
+        var yy = (d * k) / 4;
+        b.line([[ins, yy, 0], [w * 0.35, yy - d * 0.04, 0], [w * 0.68, yy + d * 0.04, 0], [w - ins, yy, 0]], { thin: true, dash: true });
+      }
+      // 四角煤田界碑立桩
+      b.cornerTicks(w, d, 3.2, Math.max(0.8, h), {});
+    }
+  });
+
+  def({
+    type: 'minefield', name: '井田', cat: 'zone', w: 28, d: 22, h: 1.0, zone: true, isRegion: true, layer: 0, sub: -5,
+    build: function (b, p) {
+      var w = p.w, d = p.d, h = p.h, ins = Math.min(0.9, w * 0.04, d * 0.04);
+      b.flat(b.rect(0, 0, 0, w, d), { cls: 'zonefill' });
+      // 井田双边界线
+      b.line([[ins, ins, 0], [w - ins, ins, 0], [w - ins, d - ins, 0], [ins, d - ins, 0]], { close: true, thin: true });
+      // 井田十字勘探基准轴线（划分东西/南北两翼）
+      b.line([[w / 2, ins, 0], [w / 2, d - ins, 0]], { thin: true, dash: true });
+      b.line([[ins, d / 2, 0], [w - ins, d / 2, 0]], { thin: true, dash: true });
+      // 四角井田界桩（小棱柱标桩）
+      var ph = Math.max(0.8, h), s = 0.55;
+      [[0, 0], [w - s, 0], [w - s, d - s], [0, d - s]].forEach(function (c) {
+        b.box(c[0], c[1], 0, s, s, ph, { noHidden: true, cls: 'region-slab' });
+      });
+    }
+  });
+
+  function cutaway(b, w, d, t) {
+    var rim = [[.08, 0], [.87, 0], [1, .13], [1, .82], [.91, 1], [.11, 1], [0, .86], [0, .16]];
+    function contour(z) { return rim.map(function (p) { return [p[0] * w, p[1] * d, z]; }); }
+    b.flat(contour(0), { cls: 'section-ground' });
+    b.loft(contour(-t), contour(0), { cls: 'section-rock', noHidden: true });
+    b.line(contour(-t * .52), { cls: 'section-strata', thin: true, close: true });
+  }
+
+  function sectionRoute(b, points, width, type) {
+    var rail = type === 'haul', vent = type === 'vent', z = .04;
+    for (var i = 1; i < points.length; i++) {
+      var a = points[i - 1], c = points[i], dx = c[0] - a[0], dy = c[1] - a[1], length = Math.hypot(dx, dy);
+      if (!length) continue;
+      var nx = -dy * width / (2 * length), ny = dx * width / (2 * length);
+      b.flat([[a[0] + nx, a[1] + ny, z], [c[0] + nx, c[1] + ny, z],
+        [c[0] - nx, c[1] - ny, z], [a[0] - nx, a[1] - ny, z]], { cls: 'section-route ' + type });
+      if (rail) {
+        [-.42, .42].forEach(function (side) {
+          b.line([[a[0] + nx * side, a[1] + ny * side, z], [c[0] + nx * side, c[1] + ny * side, z]], { cls: 'section-rail', thin: true });
+        });
+        var count = Math.min(22, Math.floor(length / Math.max(width * .82, .4)));
+        for (var j = 1; j <= count; j++) {
+          var ratio = j / (count + 1), x = a[0] + dx * ratio, y = a[1] + dy * ratio;
+          b.line([[x + nx * .73, y + ny * .73, z], [x - nx * .73, y - ny * .73, z]], { cls: 'section-sleeper', thin: true });
+        }
+      } else {
+        b.line([[a[0], a[1], z], [c[0], c[1], z]], { cls: vent ? 'section-air' : 'section-center', dash: true, thin: true });
+      }
+    }
+  }
+
+  def({
+    type: 'horizon', name: '水平', cat: 'zone', w: 24, d: 18, h: 1.4, zone: true, isRegion: true, layer: 0, sub: -4,
+    build: function (b, p) {
+      var w = p.w, d = p.d, h = Math.max(.35, p.h), m = Math.min(w, d);
+      cutaway(b, w, d, h);
+      sectionRoute(b, [[w * .08, d * .62], [w * .58, d * .62], [w * .72, d * .5], [w * .93, d * .5]], m * .12, 'haul');
+      sectionRoute(b, [[w * .13, d * .28], [w * .81, d * .28], [w * .92, d * .42]], m * .075, 'vent');
+      [.28, .54, .75].forEach(function (x) {
+        sectionRoute(b, [[w * x, d * .3], [w * x, d * (x === .75 ? .5 : .62)]], m * .059, 'crosscut');
+      });
+      b.flat(b.rect(w * .17, d * .5, .02, w * .23, d * .25), { cls: 'section-bay' });
+      b.cyl(w * .17, d * .62, 0, m * .06, h * .85, { cls: 'section-infra', noHidden: true }, 14);
+      b.ringLine(w * .17, d * .62, h * .87, m * .044, { top: true, cls: 'section-rail' }, 14);
+      b.box(w * .42, d * .72, 0, w * .09, d * .105, h * .65, { cls: 'section-infra', noHidden: true });
+      b.box(w * .57, d * .77, 0, w * .105, d * .085, h * .46, { cls: 'section-infra', noHidden: true });
+    }
+  });
+
+  def({
+    type: 'miningArea', name: '采区', cat: 'zone', w: 18, d: 14, h: 0.9, zone: true, isRegion: true, layer: 0, sub: -3,
+    build: function (b, p) {
+      var w = p.w, d = p.d, h = Math.max(.28, p.h), m = Math.min(w, d);
+      cutaway(b, w, d, h);
+      [.15, .41, .67].forEach(function (y, i) {
+        b.flat(b.rect(w * .11, d * y, .02, w * .28, d * .15), { cls: i === 0 ? 'section-goaf' : 'section-panel' });
+        b.flat(b.rect(w * .62, d * (y + .04), .02, w * .25, d * .135), { cls: 'section-panel' });
+        sectionRoute(b, [[w * .11, d * (y + .17)], [w * .46, d * (y + .17)], [w * .62, d * (y + .21)], [w * .88, d * (y + .21)]], m * .055, 'crosscut');
+      });
+      sectionRoute(b, [[w * .41, d * .09], [w * .46, d * .46], [w * .49, d * .92]], m * .097, 'haul');
+      sectionRoute(b, [[w * .55, d * .09], [w * .6, d * .43], [w * .62, d * .91]], m * .065, 'vent');
+      b.box(w * .51, d * .74, 0, w * .062, d * .093, h * .88, { cls: 'section-infra', noHidden: true });
+      b.box(w * .31, d * .82, 0, w * .095, d * .065, h * .7, { cls: 'section-infra', noHidden: true });
+    }
+  });
+
+  def({
+    type: 'sublevel', name: '区段', cat: 'zone', w: 16, d: 8, h: 0.6, zone: true, isRegion: true, layer: 0, sub: -2,
+    build: function (b, p) {
+      var w = p.w, d = p.d, h = Math.max(.24, p.h);
+      cutaway(b, w, d, h);
+      b.flat(b.rect(w * .14, d * .31, .02, w * .28, d * .36), { cls: 'section-goaf' });
+      b.flat(b.rect(w * .45, d * .31, .02, w * .36, d * .36), { cls: 'section-panel' });
+      [.14, .44, .82].forEach(function (x) {
+        sectionRoute(b, [[w * x, d * .23], [w * x, d * .76]], d * .1, 'crosscut');
+      });
+      sectionRoute(b, [[w * .09, d * .23], [w * .82, d * .23], [w * .93, d * .35]], d * .095, 'vent');
+      sectionRoute(b, [[w * .07, d * .76], [w * .82, d * .76], [w * .93, d * .61]], d * .14, 'haul');
+      for (var i = 0; i < 5; i++) {
+        var x = w * (.47 + i * .071);
+        b.line([[x, d * .36, .04], [x, d * .62, .04]], { cls: 'section-strata', dash: true, thin: true });
+      }
+      b.box(w * .46, d * .7, 0, w * .135, d * .12, h * .63, { cls: 'section-infra', noHidden: true });
+    }
+  });
+
+  def({
+    type: 'workfaceZone', name: '工作面', cat: 'zone', w: 14, d: 7, h: 0.8, zone: true, isRegion: true, layer: 0, sub: -1,
+    build: function (b, p) {
+      var w = p.w, d = p.d, h = Math.max(.45, p.h), face = w * .55, y0 = d * .23, y1 = d * .77;
+      cutaway(b, w, d, h * .72);
+      b.flat(b.rect(w * .12, y0, .02, w * .38, y1 - y0), { cls: 'section-goaf' });
+      for (var i = 1; i <= 8; i++) {
+        var x = w * (.11 + i * .04);
+        b.line([[x, y1, .035], [x + w * .07, y0, .035]], { cls: 'section-strata', thin: true });
+      }
+      b.box(w * .616, y0, 0, w * .25, y1 - y0, h * 1.58, { cls: 'section-coal', noHidden: true });
+      sectionRoute(b, [[w * .1, y0], [w * .9, y0]], d * .12, 'vent');
+      sectionRoute(b, [[w * .1, y1], [w * .9, y1]], d * .14, 'haul');
+      b.box(face, y0, .01, w * .039, y1 - y0, h * .25, { cls: 'section-machine', noHidden: true });
+      var n = 7, step = (y1 - y0) / n;
+      for (var k = 0; k < n; k++) {
+        var y = y0 + step * (k + .13), x0 = w * .465;
+        b.pole(x0 + w * .016, y + step * .35, .04, h * 1.12, { cls: 'section-support' });
+        b.box(x0, y, h * 1.08, w * .08, step * .75, h * .16, { cls: 'section-infra', noHidden: true });
+        b.line([[face, y, h * .26], [face + w * .038, y, h * .26]], { top: true, cls: 'section-sleeper', thin: true });
+      }
+      b.box(face + w * .016, d * .45, h * .22, w * .051, step * 1.8, h * .61, { cls: 'section-machine', noHidden: true });
+      b.cyl(face + w * .061, d * .447, h * .23, d * .028, h * .72, { cls: 'section-machine', noHidden: true }, 10);
+      b.cyl(face + w * .061, d * .588, h * .23, d * .028, h * .57, { cls: 'section-machine', noHidden: true }, 10);
+    }
+  });
+
+  def({
+    type: 'zone', name: '区域框(矩形)', cat: 'zone', w: 14, d: 10, h: 0, zone: true, isRegion: true, layer: 0, sub: 0,
     build: function (b, p) {
       var w = p.w, d = p.d;
       b.flat(b.rect(0, 0, 0, w, d), { cls: 'zonefill' });
@@ -982,6 +1149,7 @@
   paths.forEach(function (p) { pmap[p.ptype] = p; });
 
   var cats = [
+    { key: 'zone', name: '区域组件' },
     { key: 'ug', name: '井下水平与采掘单元' },
     { key: 'coal', name: '煤矿地面生产区' },
     { key: 'safety', name: '安全与机电设施' },

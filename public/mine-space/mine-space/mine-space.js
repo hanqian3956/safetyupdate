@@ -17,7 +17,7 @@
   ];
   var ALIAS = { critical: 1, major: 1, red: 1, high: 2, orange: 2, medium: 3, yellow: 3, normal: 3, low: 4, blue: 4, info: 4 };
   var ALARM_TYPES = ['瓦斯浓度超限', '一氧化碳超限', '温度异常/自燃预警', '边坡位移超限', '人员违规闯入', '设备故障停机', '烟雾/火灾告警', '水位超限', '粉尘浓度超限', 'AI识别:未戴安全帽'];
-  var DEFAULT_CANVAS = { cols: 64, rows: 64, theme: 'sketch', snap: 0.5, showLabels: true, showHidden: false, showBaseRisk: true, glow: 1, title: '矿山安全空间态势' };
+  var DEFAULT_CANVAS = { cols: 64, rows: 64, theme: 'sketch', snap: 0.5, showLabels: true, showHidden: false, showBaseRisk: true, glow: 1, yaw: 0, title: '矿山安全空间态势' };
   var IDXF = { x: 0, y: 0, w: 1, d: 1, rot: 0 };
 
   /* ---------------- 通用工具 ---------------- */
@@ -124,32 +124,35 @@
     return pts[0];
   }
   function z0(p) { return [p[0], p[1], 0]; }
-  function hitPath(pts3) {
+  function hitPath(pts3, cam) {
     var d = '';
-    pts3.forEach(function (p, i) { var s = iso.proj(p[0], p[1], p[2]); d += (i ? 'L' : 'M') + fx(s[0]) + ' ' + fx(s[1]); });
+    pts3.forEach(function (p, i) { var s = iso.proj(p[0], p[1], p[2], cam); d += (i ? 'L' : 'M') + fx(s[0]) + ' ' + fx(s[1]); });
     return '<path class="ms-hit" d="' + d + '"/>';
   }
 
   /* ---------------- 组件 → 绘制片段 ---------------- */
-  function shapePieces(it) {
+  function shapePieces(it, cam) {
     var def = SH.map[it.type];
     if (!def) return [];
-    var r = iso.renderShape(def.build, it, {});
-    var f = fpOf(it);
+    cam = cam || iso.DEFAULT_CAM;
+    var r = iso.renderShape(def.build, it, { cam: cam });
+    var f = fpOf(it), mx = (f.x0 + f.x1) / 2, my = (f.y0 + f.y1) / 2;
     return [{
       id: it.id, html: r.html, bounds: r.bounds, fp: f, layer: def.layer,
-      sub: it.type === 'zone' ? 0 : it.type === 'parking' ? 3 : 1,
-      depth: (f.x0 + f.x1 + f.y0 + f.y1) / 2
+      sub: def.sub != null ? def.sub : (it.type === 'zone' ? 0 : it.type === 'parking' ? 3 : 1),
+      depth: mx * cam.vx + my * cam.vy
     }];
   }
 
-  function pathPieces(it) {
+  function pathPieces(it, cam) {
     var P = SH.pathMap[it.ptype], pts = it.pts;
     if (!P || !pts || pts.length < 2) return [];
+    cam = cam || iso.DEFAULT_CAM;
     var w = num(it.width, P.width), h = num(it.h, P.h), out = [];
     function piece(build, fp, layer, sub, extra) {
-      var r = iso.renderShape(build, IDXF, {});
-      out.push({ id: it.id, html: r.html + (extra || ''), bounds: r.bounds, fp: fp, layer: layer, sub: sub, depth: (fp.x0 + fp.x1 + fp.y0 + fp.y1) / 2 });
+      var r = iso.renderShape(build, IDXF, { cam: cam });
+      var mx = (fp.x0 + fp.x1) / 2, my = (fp.y0 + fp.y1) / 2;
+      out.push({ id: it.id, html: r.html + (extra || ''), bounds: r.bounds, fp: fp, layer: layer, sub: sub, depth: mx * cam.vx + my * cam.vy });
     }
     var t = it.ptype;
     if (t === 'road') {
@@ -159,7 +162,7 @@
         b.line(L.map(z0), { cls: 'road-edge' });
         b.line(R.map(z0), { cls: 'road-edge' });
         if (w >= 2) b.line(pts.map(z0), { cls: 'road-mid', thin: true });
-      }, pathBox(pts, w / 2), 0, 1, hitPath(pts.map(z0)));
+      }, pathBox(pts, w / 2), 0, 1, hitPath(pts.map(z0), cam));
     } else if (t === 'rail') {
       var g = w * 0.28, RL = offsetPts(pts, g), RR = offsetPts(pts, -g);
       piece(function (b) {
@@ -169,7 +172,7 @@
         });
         b.line(RL.map(z0), { cls: 'road-edge' });
         b.line(RR.map(z0), { cls: 'road-edge' });
-      }, pathBox(pts, w / 2), 0, 2, hitPath(pts.map(z0)));
+      }, pathBox(pts, w / 2), 0, 2, hitPath(pts.map(z0), cam));
     } else if (t === 'area') {
       piece(function (b) {
         b.flat(pts.map(z0), { cls: 'area-fill' });
@@ -221,14 +224,14 @@
                 var q = at(k / cnt), rib = [[q[0] - n[0] * hw, q[1] - n[1] * hw, 0], [q[0] - n[0] * hw, q[1] - n[1] * hw, wh]];
                 for (var s2 = 5; s2 >= 1; s2--) {
                   var ang2 = (s2 / 6) * Math.PI;
-                  rib.push([q[0] + n[0] * Math.cos(ang2) * hw, q[1] + n[1] * Math.sin(ang2) * 0 + n[1] * Math.cos(ang2) * hw, wh + Math.sin(ang2) * ah]);
+                  rib.push([q[0] + n[0] * Math.cos(ang2) * hw, q[1] + n[1] * Math.cos(ang2) * hw, wh + Math.sin(ang2) * ah]);
                 }
                 rib.push([q[0] + n[0] * hw, q[1] + n[1] * hw, wh], [q[0] + n[0] * hw, q[1] + n[1] * hw, 0]);
                 b.line(rib, { top: true, thin: true, cls: 'roadway-rib' });
               }
               // 巷道中心风流/轨枕导向虚线
               b.line([[A[0], A[1], 0.08], [B[0], B[1], 0.08]], { top: true, thin: true, cls: 'roadway-flow' });
-            }, fp, 1, 1, hitPath([[A[0], A[1], h * 0.5], [B[0], B[1], h * 0.5]]));
+            }, fp, 1, 1, hitPath([[A[0], A[1], h * 0.5], [B[0], B[1], h * 0.5]], cam));
           } else if (t === 'belt') {
             piece(function (b) {
               var cnt = Math.max(1, Math.round(SL / 4));
@@ -242,14 +245,14 @@
               var bot = [[A[0] - n[0] * hw, A[1] - n[1] * hw, zA], [B[0] - n[0] * hw, B[1] - n[1] * hw, zB], [B[0] + n[0] * hw, B[1] + n[1] * hw, zB], [A[0] + n[0] * hw, A[1] + n[1] * hw, zA]];
               var top = bot.map(function (p) { return [p[0], p[1], p[2] + 1]; });
               b.loft(bot, top);
-            }, fp, 1, 1, hitPath([[A[0], A[1], zA + 0.5], [B[0], B[1], zB + 0.5]]));
+            }, fp, 1, 1, hitPath([[A[0], A[1], zA + 0.5], [B[0], B[1], zB + 0.5]], cam));
           } else if (t === 'fence') {
             piece(function (b) {
               var cnt = Math.max(1, Math.round(SL / 1.6));
               for (var k = i === 0 ? 0 : 1; k <= cnt; k++) { var q = at(k / cnt); b.pole(q[0], q[1], 0, h, {}); }
               b.line([[A[0], A[1], h], [B[0], B[1], h]], {});
               b.line([[A[0], A[1], h * 0.5], [B[0], B[1], h * 0.5]], { thin: true, dash: true });
-            }, fp, 1, 1, hitPath([[A[0], A[1], h * 0.7], [B[0], B[1], h * 0.7]]));
+            }, fp, 1, 1, hitPath([[A[0], A[1], h * 0.7], [B[0], B[1], h * 0.7]], cam));
           } else if (t === 'pipe') {
             piece(function (b) {
               var cnt = Math.max(1, Math.round(SL / 4));
@@ -259,7 +262,7 @@
                 b.line([[q[0] + ox, q[1] + oy, h - 0.15], [q[0] - ox, q[1] - oy, h - 0.15]], { thin: true });
               }
               b.line([[A[0], A[1], h], [B[0], B[1], h]], { cls: 'pipe-ln' });
-            }, fp, 1, 1, hitPath([[A[0], A[1], h], [B[0], B[1], h]]));
+            }, fp, 1, 1, hitPath([[A[0], A[1], h], [B[0], B[1], h]], cam));
           }
         })(i);
       }
@@ -267,22 +270,33 @@
     return out;
   }
 
-  function behind(a, b) {
-    if (a.fp.x1 <= b.fp.x0 + 1e-6) return true;
-    if (b.fp.x1 <= a.fp.x0 + 1e-6) return false;
-    if (a.fp.y1 <= b.fp.y0 + 1e-6) return true;
-    if (b.fp.y1 <= a.fp.y0 + 1e-6) return false;
+  function behind(a, b, cam) {
+    cam = cam || iso.DEFAULT_CAM;
+    if (cam.vx > 1e-4) {
+      if (a.fp.x1 <= b.fp.x0 + 1e-6) return true;
+      if (b.fp.x1 <= a.fp.x0 + 1e-6) return false;
+    } else if (cam.vx < -1e-4) {
+      if (a.fp.x0 >= b.fp.x1 - 1e-6) return true;
+      if (b.fp.x0 >= a.fp.x1 - 1e-6) return false;
+    }
+    if (cam.vy > 1e-4) {
+      if (a.fp.y1 <= b.fp.y0 + 1e-6) return true;
+      if (b.fp.y1 <= a.fp.y0 + 1e-6) return false;
+    } else if (cam.vy < -1e-4) {
+      if (a.fp.y0 >= b.fp.y1 - 1e-6) return true;
+      if (b.fp.y0 >= a.fp.y1 - 1e-6) return false;
+    }
     return a.depth <= b.depth;
   }
   // 拓扑排序（画家算法），处理不规则尺寸物体之间的遮挡
-  function topo(ps) {
+  function topo(ps, cam) {
     var n = ps.length, i, j;
     if (n < 2) return ps;
     var indeg = new Array(n).fill(0), adj = ps.map(function () { return []; });
     for (i = 0; i < n; i++) {
       for (j = i + 1; j < n; j++) {
         if (!ovl(ps[i].bounds, ps[j].bounds)) continue;
-        if (behind(ps[i], ps[j])) { adj[i].push(j); indeg[j]++; } else { adj[j].push(i); indeg[i]++; }
+        if (behind(ps[i], ps[j], cam)) { adj[i].push(j); indeg[j]++; } else { adj[j].push(i); indeg[i]++; }
       }
     }
     var done = new Array(n).fill(false), out = [];
@@ -295,6 +309,11 @@
       adj[best].forEach(function (k) { indeg[k]--; });
     }
     return out;
+  }
+
+  function orderedPieces(pieces, order, cam) {
+    var ground = pieces.filter(function (p) { return p.layer === 0; }).sort(function (a, b) { return a.sub - b.sub || order[a.id] - order[b.id]; });
+    return ground.concat(topo(pieces.filter(function (p) { return p.layer !== 0; }), cam));
   }
 
   function thumbSvg(html, bounds, cls, pad) {
@@ -332,7 +351,7 @@
         if (it.h == null) it.h = P.h;
         if (it.ptype === 'belt' && it.h2 == null) it.h2 = it.h;
         if (it.name == null) it.name = P.name;
-        if (it.showLabel == null) it.showLabel = it.ptype === 'area' || it.ptype === 'belt' || it.ptype === 'roadway';
+        if (it.showLabel == null) it.showLabel = it.ptype === 'area' || it.ptype === 'belt' || it.ptype === 'roadway' || it.ptype === 'pipe';
       } else {
         var D = SH.map[it.type] || {};
         ['w', 'd', 'h'].forEach(function (f) { if (it[f] == null) it[f] = D[f]; });
@@ -340,13 +359,235 @@
         if (it.y == null) it.y = 0;
         if (it.rot == null) it.rot = 0;
         if (it.name == null) it.name = D.name;
-        if (it.showLabel == null) it.showLabel = !!D.zone && it.type !== 'camera';
+        if (it.showLabel == null) it.showLabel = !!D.zone || it.type === 'sign';
       }
       if (it.zoneId == null) it.zoneId = '';
       if (it.baseRisk == null) it.baseRisk = 0;
       return it;
     });
     return { version: 2, canvas: c, levels: levels, items: items };
+  }
+
+  function isSurfaceSpace(node) {
+    return !!node && (node.id === 'seed-bajiaojing' || (node.depth === 1 && /地表|地面|工业广场/.test(node.name)));
+  }
+
+  function mockSpaceLayout(node, canvas) {
+    var title = node ? node.name : '全部空间';
+    var demo = MS.demoLayout;
+    if (isSurfaceSpace(node) && demo) {
+      return {
+        canvas: Object.assign({}, demo.canvas, canvas, { cols: demo.canvas.cols, rows: demo.canvas.rows, title: title, mockSpace: 3 }),
+        levels: demo.levels.filter(function (level) { return level.id === 'surface'; }),
+        items: demo.items.filter(function (item) { return item.level === 'surface'; })
+      };
+    }
+    var seq = 0;
+    var items = [];
+    var variant = node ? String(node.id).split('').reduce(function (seed, ch) {
+      return (seed * 31 + ch.charCodeAt(0)) >>> 0;
+    }, 0) : 0;
+    var depth = node ? Math.min(Math.max(0, node.depth || 0), 4) : -1;
+    var prefix = node ? 'Z-' + String(node.id).replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase() : 'Z-ALL';
+
+    function addS(type, name, x, y, w, d, h, extra) {
+      var def = SH.map[type] || {};
+      var it = {
+        id: 'preset-s-' + (++seq),
+        level: 'surface',
+        type: type,
+        name: name || def.name || type,
+        x: x, y: y,
+        w: w != null ? w : def.w,
+        d: d != null ? d : def.d,
+        h: h != null ? h : def.h,
+        rot: 0,
+        zoneId: '',
+        baseRisk: 0,
+        showLabel: !!def.zone || type === 'sign'
+      };
+      for (var k in extra || {}) it[k] = extra[k];
+      if (it.baseRisk && !it.zoneId) it.zoneId = prefix + '-' + seq;
+      items.push(it);
+      return it;
+    }
+    function addP(ptype, name, pts, extra) {
+      var def = SH.pathMap[ptype] || {};
+      var it = {
+        id: 'preset-p-' + (++seq),
+        level: 'surface',
+        kind: 'path',
+        ptype: ptype,
+        name: name || def.name || ptype,
+        pts: pts,
+        width: def.width,
+        h: def.h,
+        zoneId: '',
+        baseRisk: 0,
+        showLabel: ptype === 'area' || ptype === 'belt' || ptype === 'roadway' || ptype === 'pipe'
+      };
+      if (ptype === 'belt') it.h2 = def.h2;
+      for (var k in extra || {}) it[k] = extra[k];
+      if (it.baseRisk && !it.zoneId) it.zoneId = prefix + '-' + seq;
+      items.push(it);
+      return it;
+    }
+
+    var cols = 60, rows = 46;
+    if (depth === -1) {
+      // 全部空间：矿区工业广场全景
+      cols = 62; rows = 46;
+      addS('mountain', '北部远山', 1, 1, 26, 8, 7);
+      addS('openPit', '东翼露天采场', 34, 1, 22, 12, 5.5);
+      addS('gangue', '东侧矸石山', 52, 14, 7.5, 7.5, 6);
+
+      addP('road', '矿区外环公路', [[10, 44], [54, 44]], { width: 3 });
+      addP('road', '进矿主干道', [[31.5, 42], [31.5, 32], [12, 32]], { width: 2.6 });
+      addP('road', '生产区联络路', [[31.5, 32], [31.5, 22], [22, 22]], { width: 2.4 });
+      addP('rail', '运煤铁路专用线', [[54.5, 21], [54.5, 42]], { width: 1.6 });
+      addP('belt', '原煤皮带走廊', [[21, 16.5], [27, 15], [34, 18.5]], { width: 1.2, h: 4.5, h2: 6 });
+
+      addS('headframe', '主井井架', 12, 13, 9, 8, 14.5, { baseRisk: 1, showLabel: true, owner: '机电科 张工', sensors: '提升机TS-01, 井口CH4-01' });
+      addS('silo', '原煤筒仓', 23, 13.5, 8.2, 3, 9.5, { baseRisk: 3, showLabel: true, sensors: '仓温T-01, 料位LV-01' });
+      addS('washPlant', '选煤厂', 34, 15, 10, 7, 8.5, { baseRisk: 3, showLabel: true, owner: '选煤车间 李工' });
+      addS('coalYard', '原煤堆存区', 36, 25.5, 14, 10, 4.5, { baseRisk: 3, showLabel: true, owner: '储运科 孙工', sensors: '测温光纤FT-01, CO-21' });
+      addS('loading', '铁路装车站', 52.5, 24.5, 4, 9.5, 8.5, { baseRisk: 4 });
+
+      addS('fanHouse', '主通风机房', 3, 15.5, 7, 5, 3.5, { baseRisk: 2, sensors: '风压P-01, 轴承温度T-04' });
+      addS('gasPump', '瓦斯抽采泵站', 3, 23.5, 7.5, 5.5, 4, { baseRisk: 2, showLabel: true, owner: '通防科 王工', sensors: 'CH4浓度、负压监测' });
+      addS('substation', '35kV变电所', 13.5, 24, 7.2, 5.8, 3, { baseRisk: 3 });
+      addS('explosive', '火工品仓库', 3, 33, 8, 5.5, 3.5, { baseRisk: 2, showLabel: true, owner: '保卫科 王队', sensors: '红外对射IR-01, 温湿度TH-02' });
+
+      addS('dispatch', '调度指挥中心', 23.5, 24.5, 7, 6, 7, { baseRisk: 4, showLabel: true, owner: '调度室 赵主任' });
+      addS('office', '综合办公楼', 14.5, 34, 9.5, 5.5, 6, { baseRisk: 4 });
+      addS('gate', '矿区大门', 27, 39, 9, 3.2, 3.8, { baseRisk: 4, showLabel: true });
+      addS('weighbridge', '地磅房', 40, 37.5, 4.5, 6, 2.8);
+
+      [[11, 21], [22, 31], [25, 31], [13, 40.5], [17, 40.5], [21, 40.5], [47, 39], [50, 39]].forEach(function (pt) {
+        addS('tree', '乔木', pt[0], pt[1], 1.4, 1.4, 3);
+      });
+      [[29.5, 36], [29.5, 27], [11.5, 30.5], [34.5, 25]].forEach(function (pt) {
+        addS('lamp', '路灯', pt[0], pt[1], 0.9, 0.9, 3.8);
+      });
+      addS('truck', '运煤卡车', 45.5, 37.5, 2.6, 4.4, 2.4);
+    } else if (depth === 0) {
+      // 井田级：上部地面工业广场 + 下部辅助与调度设施，中间留给下级「水平」模型
+      var flip0 = variant % 2 === 1;
+      addS('mountain', '矿区背景山体', flip0 ? 39 : 1, 1, 19, 6, 5.2);
+      addS('headframe', '主立井井架', flip0 ? 29 : 21, 1.5, 8.5, 7.5, 13, { baseRisk: 1, showLabel: true, owner: '机电科', sensors: '主提升机监控, 井口CH4' });
+      addS('silo', '井口原煤仓', flip0 ? 19 : 31.5, 2.8, 7.2, 2.8, 8.2, { baseRisk: 3 });
+      addS('washPlant', '选煤厂', flip0 ? 7 : 40.5, 2, 9.2, 6.5, 7.8, { baseRisk: 3, showLabel: true });
+      addS('fanHouse', '主通风机房', flip0 ? 1 : 51.5, 3, 7, 5, 3.2, { baseRisk: 2, showLabel: true });
+      addP('belt', '井口输煤栈桥', flip0 ? [[29, 4.8], [22.6, 4.2], [16.2, 5.2]] : [[29.5, 4.8], [35.1, 4.2], [40.5, 5.2]], { width: 1.1, h: 4, h2: 5.2 });
+      addP('pipe', '瓦斯抽采主管', [[10, 10.2], [30, 10.2], [53, 10.2]], { width: 0.4, h: 2.2 });
+
+      addP('road', '井田主干道', [[3, 43.5], [57, 43.5]], { width: 2.6 });
+      addS('gasPump', '瓦斯抽采泵站', 3.5, 35.8, 7.5, 5.5, 3.8, { baseRisk: 2, showLabel: true, owner: '通防科' });
+      addS('substation', '35kV变电所', 13.5, 35.8, 7.5, 5.8, 3, { baseRisk: 3 });
+      addS('dispatch', '矿井调度中心', 24.5, 35.8, 7, 5.6, 6.5, { baseRisk: 4, showLabel: true, owner: '调度指挥中心' });
+      addS('coalShed', '封闭储煤棚', 35, 35.8, 11, 5.8, 4.5, { baseRisk: 3, showLabel: true });
+      addS('gate', '井田大门', 49, 37.8, 8.5, 3, 3.6);
+      [[22.5, 39], [33, 39], [47.5, 36.5]].forEach(function (pt) {
+        addS('tree', '乔木', pt[0], pt[1], 1.4, 1.4, 2.8);
+      });
+      addS('camera', '工业广场监控', 30, 10.8, 1, 1, 3.6);
+    } else if (depth === 1) {
+      // 水平/阶段级：上部井底车场、中央变电所、主排水泵房与运输大巷，下部回风大巷与开拓迎头
+      addP('roadway', '水平轨道运输大巷', [[3, 10.5], [30, 10.5], [57, 10.5]], { width: 2.6, h: 2.4, baseRisk: 4, showLabel: true });
+      addP('pipe', '水平排水压风管网', [[14, 8.2], [36, 8.2], [55, 8.2]], { width: 0.4, h: 2 });
+      addS('shaftStation', '井底车场/马头门', 3, 1.8, 10, 6.8, 10.5, { baseRisk: 4, showLabel: true, owner: '运输区', sensors: '人员定位分站G-01, 信号闭锁' });
+      addS('ugBunker', '水平主煤仓', 15, 2.8, 4.2, 4.2, 7, { baseRisk: 3 });
+      addS('ugSubstation', '中央变电所', 22.5, 2.2, 9.2, 5, 3.2, { baseRisk: 3, showLabel: true, sensors: '高防馈电监测, 温度T-31' });
+      addS('ugPumpHouse', '主排水泵房', 34.5, 1.8, 10, 5.8, 3.4, { baseRisk: 4, showLabel: true, sensors: '水仓水位WL-01, 流量FL-01' });
+      addS('refugeChamber', '水平永久避难硐室', 47.5, 2.4, 8.8, 4.5, 3, { baseRisk: 4, showLabel: true, sensors: '正压监测, O2/CH4传感器' });
+
+      addP('roadway', '水平总回风大巷', [[3, 36.8], [30, 36.8], [57, 36.8]], { width: 2.4, h: 2.2, baseRisk: 4, showLabel: true });
+      addS('airDoor', '西翼防爆风门', 10, 35, 3, 3.6, 2.6, { baseRisk: 3 });
+      addS('airDoor', '东翼防爆风门', 45, 35, 3, 3.6, 2.6, { baseRisk: 3 });
+      addS('headingFace', '水平延深开拓迎头', 21, 39.5, 10.5, 4.8, 3, { baseRisk: 2, showLabel: true, owner: '开拓队', sensors: '迎头CH4, 局扇风筒风速' });
+      addS('ugBunker', '采区联络煤仓', 36, 39.2, 4, 4, 6.5, { baseRisk: 3 });
+      addS('camera', '大巷视频监控', 29.5, 11.4, 1, 1, 3.4);
+      addS('sign', '通防警示牌', 17, 11.4, 1.5, 0.4, 2.2);
+    } else if (depth === 2) {
+      // 采区（盘区）级：采区上下山、煤仓、采区变电所、避难硐室与排水泵房
+      var flip2 = variant % 2 === 1;
+      addP('roadway', '采区轨道上山', [[4, 10.8], [56, 10.8]], { width: 2.5, h: 2.3, baseRisk: 4, showLabel: true });
+      addP('belt', '采区主运胶带', flip2 ? [[48, 7.5], [48, 10.8], [28, 10.8]] : [[12, 7.5], [12, 10.8], [32, 10.8]], { width: 1.1, h: 2.4, h2: 2.4 });
+      addS('ugBunker', '采区煤仓/溜煤眼', flip2 ? 46 : 8, 2.8, 4.2, 4.2, 7, { baseRisk: 3, showLabel: true });
+      addS('ugSubstation', '采区变电所', flip2 ? 32 : 17.5, 2.8, 9.2, 5, 3.2, { baseRisk: 3, showLabel: true, sensors: '馈电开关, 温度监测' });
+      addS('airDoor', '采区进风风门', flip2 ? 24 : 31.5, 3.4, 3, 3.6, 2.6, { baseRisk: 3 });
+      addS('refugeChamber', '采区避难硐室', flip2 ? 8 : 42, 2.8, 9, 4.6, 3, { baseRisk: 4, showLabel: true });
+
+      addP('roadway', '采区回风下山', [[4, 36.2], [56, 36.2]], { width: 2.4, h: 2.2, baseRisk: 4, showLabel: true });
+      addP('pipe', '采区瓦斯抽采管路', [[6, 38.6], [34, 38.6]], { width: 0.4, h: 2, showLabel: true });
+      addS('ugPumpHouse', '采区排水泵房', flip2 ? 41 : 8, 38.5, 9.5, 5.2, 3.2, { baseRisk: 4, showLabel: true });
+      addS('airDoor', '回风联巷密闭', 37, 34.4, 3, 3.6, 2.6, { baseRisk: 3, showLabel: true });
+      addS('headingFace', '采区准备掘进面', flip2 ? 10 : 36.5, 38.8, 10.5, 4.8, 3, { baseRisk: 2, showLabel: true, sensors: 'CH4-201, CO-202' });
+      addS('camera', '采区监控点', 20, 11.6, 1, 1, 3.4, { showLabel: true });
+      addS('camera', '回风口监控', 48, 34.8, 1, 1, 3.4, { showLabel: true });
+    } else if (depth === 3) {
+      // 区段级：区段回风平巷 + 瓦斯抽采管 + 运输平巷与转载设备
+      var flip3 = variant % 2 === 1;
+      addP('roadway', '区段回风平巷', [[4, 10], [56, 10]], { width: 2.5, h: 2.3, baseRisk: 4, showLabel: true });
+      addP('pipe', '顺槽瓦斯抽采管', [[5, 6.8], [54, 6.8]], { width: 0.4, h: 2, baseRisk: 3 });
+      addS('airDoor', '回风联巷风门', flip3 ? 42 : 12, 3.4, 3.2, 3.6, 2.6, { baseRisk: 3, showLabel: true });
+      addS('refugeChamber', '区段避险硐室', flip3 ? 10 : 38, 2.5, 8.8, 4.5, 2.8, { baseRisk: 4, showLabel: true });
+      addS('camera', '上隅角监测站', 26, 7.6, 1, 1, 3.4);
+
+      addP('roadway', '区段胶带运输平巷', [[4, 35.8], [56, 35.8]], { width: 2.7, h: 2.4, baseRisk: 3, showLabel: true });
+      addP('belt', '顺槽主运皮带', [[6, 35.8], [52, 35.8]], { width: 1.2, h: 1.7, h2: 1.9 });
+      addS('ugSubstation', '区段移动变电站', flip3 ? 40 : 9, 38.8, 9, 4.8, 3, { baseRisk: 3, showLabel: true });
+      addS('ugBunker', '区段转载煤仓', 26.5, 38.6, 4, 4, 6.5, { baseRisk: 3 });
+      addS('airDoor', '运输联巷风门', flip3 ? 16 : 41, 38, 3.2, 3.6, 2.6, { baseRisk: 3 });
+      addS('sign', '瓦斯监测警示牌', 34, 38.8, 1.5, 0.4, 2.2);
+      addS('camera', '转载点视频', 20, 34.4, 1, 1, 3.4);
+    } else {
+      // 工作面级（叶子节点）：完整综采面或掘进面作业全景
+      cols = 56; rows = 38;
+      if (variant % 2 === 0) {
+        addP('area', title + '核心作业区', [[14, 10], [42, 10], [42, 26], [14, 26]], { baseRisk: 1, fenced: false, showLabel: false });
+        addP('roadway', '回风顺槽', [[4, 9.5], [45, 9.5], [45, 14]], { width: 2.6, h: 2.4, baseRisk: 3, showLabel: true });
+        addP('roadway', '胶带运输顺槽', [[4, 27.5], [45, 27.5], [45, 22]], { width: 2.8, h: 2.4, baseRisk: 3, showLabel: true });
+        addP('roadway', '切眼联络巷', [[11, 9.5], [11, 27.5]], { width: 2.4, h: 2.2, baseRisk: 4 });
+        addP('belt', '顺槽转载皮带', [[5, 27.5], [27, 27.5]], { width: 1.2, h: 1.8, h2: 1.8 });
+        addP('pipe', '抽采与喷雾管路', [[6, 7.2], [44, 7.2]], { width: 0.4, h: 2 });
+
+        addS('longwall', title + '综采机组', 18, 13.5, 18, 9, 3.6, {
+          baseRisk: 1, showLabel: true, owner: '综采一队 刘队长',
+          sensors: '上隅角CH4-101, 采煤机CH4-102, 支架阻力P-01~48'
+        });
+        addS('airDoor', '回风顺槽防爆风门', 6, 7.8, 3.2, 3.6, 2.6, { baseRisk: 2, showLabel: true });
+        addS('ugBunker', '顺槽转载煤仓', 47, 24.5, 4.2, 4.2, 6.5, { baseRisk: 3 });
+        addS('ugSubstation', '移动变电站', 5, 31, 9, 4.8, 3, { baseRisk: 3, showLabel: true });
+        addS('refugeChamber', '工作面避难硐室', 32, 31, 8.8, 4.5, 2.8, { baseRisk: 4, showLabel: true });
+        addS('camera', '采煤机视频', 37.5, 12.2, 1, 1, 3.4);
+        addS('camera', '上隅角监测', 15.5, 11.5, 1, 1, 3.4);
+        addS('sign', '安全警示牌', 20, 31, 1.5, 0.4, 2.2);
+      } else {
+        addP('area', title + '迎头管控区', [[8, 12], [27, 12], [27, 24.5], [8, 24.5]], { baseRisk: 2, fenced: false, showLabel: false });
+        addP('roadway', '掘进主巷道', [[21, 18.2], [50, 18.2]], { width: 2.8, h: 2.5, baseRisk: 3, showLabel: true });
+        addP('roadway', '联络回风巷', [[35.5, 7], [35.5, 30.5]], { width: 2.5, h: 2.3, baseRisk: 4, showLabel: true });
+        addP('belt', '后部出矸皮带', [[24, 18.2], [48, 18.2]], { width: 1.1, h: 1.6, h2: 1.6 });
+        addP('pipe', '局扇风筒与防尘管路', [[12, 12.8], [35.5, 12.8], [48, 12.8]], { width: 0.4, h: 2.1 });
+
+        addS('headingFace', title + '悬臂式掘进机', 10, 15.2, 13, 6, 3.4, {
+          baseRisk: 2, showLabel: true, owner: '掘进二队 陈队长',
+          sensors: '迎头CH4-201, 局扇风速FS-02, CO-202'
+        });
+        addS('airDoor', '联络巷防爆风门', 34, 8.2, 3.2, 3.6, 2.6, { baseRisk: 3, showLabel: true });
+        addS('ugSubstation', '掘进配电硐室', 40.5, 22.8, 9, 4.8, 3, { baseRisk: 3, showLabel: true });
+        addS('ugPumpHouse', '迎头排水泵点', 12, 27.2, 9.5, 5.2, 3.2, { baseRisk: 4, showLabel: true });
+        addS('refugeChamber', '临时避难硐室', 40.5, 6.2, 8.6, 4.5, 2.8, { baseRisk: 4, showLabel: true });
+        addS('camera', '迎头AI视频', 25, 14, 1, 1, 3.4);
+        addS('sign', '瓦斯警戒牌', 28, 22, 1.5, 0.4, 2.2);
+      }
+    }
+
+    return {
+      canvas: Object.assign({}, canvas, { cols: cols, rows: rows, title: title, mockSpace: 3 }),
+      levels: [{ id: 'surface', name: title, kind: depth < 1 ? 'surface' : 'ug' }],
+      items: items
+    };
   }
 
   /* =====================================================================
@@ -358,6 +599,7 @@
     opts = opts || {};
 
     var initLayout = normalizeLayout(opts.layout);
+    var initYaw = num(opts.yaw != null ? opts.yaw : initLayout.canvas.yaw, 0);
     var S = {
       mode: opts.mode === 'preview' ? 'preview' : 'edit',
       canvasOnly: !!opts.canvasOnly,
@@ -366,6 +608,9 @@
       alarms: (opts.alarms || []).map(normAlarm),
       sel: [],
       k: 1, tx: 0, ty: 0,
+      yaw: ((initYaw % 360) + 360) % 360,
+      cam: iso.makeCam(initYaw),
+      nav: opts.mode === 'preview' ? 'pan' : 'select',
       tool: null,
       draft: null,
       cursor: null,
@@ -379,10 +624,19 @@
       drawerId: null,
       op: null,
       dragType: null,
-      raf: 0, rafO: 0,
+      raf: 0, rafO: 0, rafRot: 0, rotAnim: 0, pendingYaw: null, pendingPivot: null,
       timers: []
     };
     var readonly = !!opts.readonly;
+    var canvasDrill = S.canvasOnly && !!opts.canvasDrill;
+    var themes = ['sketch', 'dark', 'blueprint'];
+    var theme = themes.indexOf(opts.theme) >= 0 ? opts.theme : initLayout.canvas.theme;
+    if (themes.indexOf(theme) < 0) theme = 'sketch';
+    var tabsId = uid('ms-lib');
+    var gridId = tabsId + '-grid';
+    var spaceRoots = [], spacesById = new Map(), activeSpace = null, spaceReady = false, spaceTileCache = null;
+    var entrySpaceId = typeof opts.entrySpace === 'string' ? opts.entrySpace : '';
+    var renderedSpaceTiles = null;
 
     /* ---------------- DOM ---------------- */
     var root = document.createElement('div');
@@ -407,25 +661,53 @@
       '<button class="ms-btn" data-act="clear-alarms">清除报警</button>' +
       '</span>' +
       '<span class="ms-sp"></span>' +
-      '<span class="ms-hint" data-ref="hint"></span>' +
-      '<button class="ms-btn" data-act="theme" title="切换主题">◐ 主题</button>' +
-      '<button class="ms-btn" data-act="fullscreen" title="全屏">⛶</button>' +
+      '<div class="ms-toolbar-actions">' +
+      '<button class="ms-btn" data-act="theme" title="切换空间主题（应用于所有节点）">◐ 主题</button>' +
+      '<button type="button" class="ms-btn" data-act="fullscreen" data-ref="fullscreen">全屏</button>' +
+      (typeof opts.onClose === 'function' ? '<button type="button" class="ms-btn" data-act="close-editor" title="返回大屏画布">关闭</button>' : '') +
+      '</div>' +
       '</div>' +
       '<div class="ms-body">' +
-      '<div class="ms-left"><div class="ms-panel-h">组件库<small style="color:var(--ms-text2);font-weight:normal">拖拽或点击放置</small></div>' +
-      '<div class="ms-search"><input class="ms-input" data-ref="search" placeholder="搜索组件…"></div>' +
+      '<div class="ms-left"><div class="ms-library-tabs" role="tablist" aria-label="编辑器侧栏" data-ref="libraryTabs">' +
+      '<button type="button" id="' + tabsId + '-components" data-ref="componentsTab" role="tab" aria-selected="true" aria-controls="' + tabsId + '-components-pane">组件库</button>' +
+      '<button type="button" id="' + tabsId + '-spaces" data-ref="spacesTab" role="tab" aria-selected="false" aria-controls="' + tabsId + '-spaces-pane" tabindex="-1">空间</button>' +
+      '</div><div class="ms-library-pane" id="' + tabsId + '-components-pane" data-ref="componentsPane" role="tabpanel" aria-labelledby="' + tabsId + '-components">' +
+      '<div class="ms-search"><input class="ms-input" data-ref="search" aria-label="搜索组件" placeholder="搜索组件…"></div>' +
       '<div class="ms-scroll" data-ref="lib"></div></div>' +
+      '<div class="ms-scroll" id="' + tabsId + '-spaces-pane" data-ref="spacesPane" role="tabpanel" aria-labelledby="' + tabsId + '-spaces" tabindex="0" hidden></div></div>' +
       '<div class="ms-stage" data-ref="stage" tabindex="0">' +
-      '<svg class="ms-svg" data-ref="svg" xmlns="http://www.w3.org/2000/svg"><g data-ref="vp">' +
-      '<g data-ref="grid"></g><g data-ref="under"></g><g data-ref="scene"></g><g data-ref="over"></g><g data-ref="edit"></g>' +
+      '<svg class="ms-svg" data-ref="svg" xmlns="http://www.w3.org/2000/svg">' +
+      '<defs><pattern id="' + gridId + '" data-ref="gridPattern" patternUnits="userSpaceOnUse" width="5" height="5">' +
+      '<path class="ms-grid-repeat-minor" d="M1 0V5 M2 0V5 M3 0V5 M4 0V5 M0 1H5 M0 2H5 M0 3H5 M0 4H5"/>' +
+      '<path class="ms-grid-repeat-major" d="M0 0H5V5H0Z"/></pattern></defs>' +
+      '<rect class="ms-edit-only" width="100%" height="100%" fill="url(#' + gridId + ')" pointer-events="none" aria-hidden="true"/>' +
+      '<g data-ref="vp">' +
+      '<g class="ms-preview-only" data-ref="grid"></g><g data-ref="spaceModels" aria-hidden="true"></g><g data-ref="under"></g><g data-ref="scene"></g><g data-ref="over"></g><g data-ref="edit"></g><g data-ref="spaceLinks"></g>' +
       '</g></svg>' +
+      '<div class="ms-space-canvas-empty" data-ref="spaceEmpty" hidden>当前空间没有下级节点</div>' +
+      '<nav class="ms-space-path" data-ref="spacePath" aria-label="空间路径" hidden></nav>' +
       '<div class="ms-levels" data-ref="levels"></div>' +
       '<div class="ms-hud ms-preview-only" data-ref="hud"></div>' +
       '<div class="ms-drawer ms-preview-only" data-ref="drawer"></div>' +
       '<div class="ms-sim ms-preview-only" data-ref="sim" style="display:none"></div>' +
-      '<div class="ms-legend" data-ref="legend"></div>' +
       '<div class="ms-coord" data-ref="coord"></div>' +
-      '<div class="ms-zoombar"><button class="ms-btn" data-act="zoom-in" title="放大">＋</button><button class="ms-btn" data-act="zoom-out" title="缩小">－</button><button class="ms-btn" data-act="fit" title="适配视图">⤢</button></div>' +
+      '<div class="ms-zoombar">' +
+      '<div class="ms-zbar-grp" data-ref="navgrp">' +
+      '<button class="ms-btn ms-edit-only" data-act="nav-select" title="选择/编辑模式 (V)">↖</button>' +
+      '<button class="ms-btn" data-act="nav-pan" title="拖动画布模式 (H)">✋</button>' +
+      '<button class="ms-btn" data-act="nav-rotate" title="旋转画布模式 (O)">⟳</button>' +
+      '</div>' +
+      '<div class="ms-zbar-grp">' +
+      '<button class="ms-btn" data-act="rot-ccw" title="逆时针旋转 45° (Q)">↺</button>' +
+      '<button class="ms-btn ms-compass" data-ref="compass" title="点击回正 0° · 按住左右拖拽自由旋转"><i></i><span>0°</span></button>' +
+      '<button class="ms-btn" data-act="rot-cw" title="顺时针旋转 45° (E)">↻</button>' +
+      '</div>' +
+      '<div class="ms-zbar-grp">' +
+      '<button class="ms-btn" data-act="zoom-in" title="放大">＋</button>' +
+      '<button class="ms-btn" data-act="zoom-out" title="缩小">－</button>' +
+      '<button class="ms-btn" data-act="fit" title="适配视图">⤢</button>' +
+      '</div>' +
+      '</div>' +
       '</div>' +
       '<div class="ms-right"><div class="ms-panel-h" data-ref="propTitle">属性</div><div class="ms-scroll" data-ref="props"></div></div>' +
       '</div>';
@@ -476,11 +758,11 @@
       if (!zoneId) return [];
       return S.alarms.filter(function (a) { return a.zoneId === zoneId; });
     }
-    function riskOf(it) {
+    function riskOf(it, canvas) {
       var lv = 0, al = alarmsOf(it.zoneId);
       al.forEach(function (a) { if (!lv || a.level < lv) lv = a.level; });
       var alarmLv = lv;
-      if (cv().showBaseRisk && it.baseRisk && (!lv || it.baseRisk < lv)) lv = +it.baseRisk;
+      if ((canvas || cv()).showBaseRisk && it.baseRisk && (!lv || it.baseRisk < lv)) lv = +it.baseRisk;
       return { lv: lv, alarm: alarmLv, count: al.length };
     }
     function zones(levelId) {
@@ -490,7 +772,7 @@
         if (!it.zoneId) return;
         var z = map[it.zoneId];
         if (!z) { z = map[it.zoneId] = { zoneId: it.zoneId, name: it.name, level: it.level || 'surface', items: [], base: 0 }; list.push(z); }
-        if (isPath(it) && it.ptype === 'area' && it.name) z.name = it.name;
+        if (((isPath(it) && it.ptype === 'area') || (defOf(it) && defOf(it).isRegion)) && it.name) z.name = it.name;
         z.items.push(it);
         if (it.baseRisk && (!z.base || it.baseRisk < z.base)) z.base = +it.baseRisk;
       });
@@ -551,18 +833,24 @@
 
     /* ---------------- 视图 ---------------- */
     function stageSize() { var r = R.stage.getBoundingClientRect(); return { w: r.width || 800, h: r.height || 600, l: r.left, t: r.top }; }
+    function viewCenter() {
+      var s = stageSize();
+      var offL = S.mode === 'preview' && !S.canvasOnly && !activeSpace && s.w > 900 ? 320 : 0;
+      return [offL + (s.w - offL) / 2, s.h / 2];
+    }
     function setView(k, tx, ty) {
       S.k = clamp(k, 0.08, 8);
       S.tx = tx; S.ty = ty;
       R.vp.setAttribute('transform', 'translate(' + fx(S.tx) + ',' + fx(S.ty) + ') scale(' + S.k.toFixed(4) + ')');
+      updateGridPattern();
       scheduleOverlay();
     }
     function toLocal(e) { var s = stageSize(); return [(e.clientX - s.l - S.tx) / S.k, (e.clientY - s.t - S.ty) / S.k]; }
-    function toWorld(e) { var p = toLocal(e); return iso.unproj(p[0], p[1]); }
+    function toWorld(e) { var p = toLocal(e); return iso.unproj(p[0], p[1], S.cam); }
     function groundBounds() {
       var c = cv(), b = null;
       [[0, 0], [c.cols, 0], [c.cols, c.rows], [0, c.rows]].forEach(function (p) {
-        var s = iso.proj(p[0], p[1], 0);
+        var s = iso.proj(p[0], p[1], 0, S.cam);
         b = unionB(b, { x0: s[0], y0: s[1], x1: s[0], y1: s[1] });
       });
       return b;
@@ -570,18 +858,34 @@
     function contentBounds() {
       var b = null;
       for (var id in S.itemBounds) b = unionB(b, S.itemBounds[id]);
+      spaceTiles().forEach(function (tile) {
+        if (tile.model) b = unionB(b, tile.model.bounds);
+        tile.points.forEach(function (p) { b = unionB(b, { x0: p[0], y0: p[1], x1: p[0], y1: p[1] }); });
+      });
       return b || groundBounds();
     }
     function fitBounds(b, padPx, animate) {
-      var s = stageSize(), pw = padPx || 40;
+      var s = stageSize();
+      var pad = typeof padPx === 'object' && padPx !== null
+        ? { t: num(padPx.t, 40), r: num(padPx.r, 40), b: num(padPx.b, 40), l: num(padPx.l, 40) }
+        : { t: num(padPx, 40), r: num(padPx, 40), b: num(padPx, 40), l: num(padPx, 40) };
       var bw = Math.max(40, b.x1 - b.x0), bh = Math.max(40, b.y1 - b.y0);
-      var offL = S.mode === 'preview' && !S.canvasOnly && s.w > 900 ? 320 : 0;
-      var k = clamp(Math.min((s.w - offL - pw * 2) / bw, (s.h - pw * 2) / bh), 0.08, 4);
+      var offL = S.mode === 'preview' && !S.canvasOnly && !activeSpace && s.w > 900 ? 320 : 0;
+      var availW = Math.max(20, s.w - offL - pad.l - pad.r);
+      var availH = Math.max(20, s.h - pad.t - pad.b);
+      var k = clamp(Math.min(availW / bw, availH / bh), 0.08, 8);
       var cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
-      var tx = offL + (s.w - offL) / 2 - cx * k, ty = s.h / 2 - cy * k;
+      var tx = offL + pad.l + availW / 2 - cx * k, ty = pad.t + availH / 2 - cy * k;
       if (animate) animateView(k, tx, ty); else setView(k, tx, ty);
     }
-    function fit(animate) { fitBounds(contentBounds(), 50, animate); }
+    function fit(animate) {
+      if (S.canvasOnly) {
+        var hasModelTag = !!activeSpace && spaceTiles().some(function (tile) { return !!tile.model; });
+        fitBounds(contentBounds(), { t: 4, r: 4, b: hasModelTag ? 36 : 4, l: 4 }, animate);
+        return;
+      }
+      fitBounds(contentBounds(), 50, animate);
+    }
     function animateView(k, tx, ty) {
       var k0 = S.k, x0 = S.tx, y0 = S.ty, t0 = performance.now(), D = 450;
       function step(now) {
@@ -595,37 +899,132 @@
       var k2 = clamp(S.k * f, 0.08, 8);
       setView(k2, mx - ((mx - S.tx) * k2) / S.k, my - ((my - S.ty) * k2) / S.k);
     }
+    function updateNavUI() {
+      if (R.compass) {
+        var deg = Math.round(S.yaw) % 360;
+        var sp = R.compass.querySelector('span');
+        var ic = R.compass.querySelector('i');
+        if (sp) sp.textContent = deg + '°';
+        if (ic) ic.style.transform = 'rotate(' + deg + 'deg)';
+      }
+      var eff = S.space ? 'pan' : S.nav;
+      R.stage.classList.toggle('pan', !canvasDrill && eff === 'pan' && !S.tool);
+      R.stage.classList.toggle('rot', !canvasDrill && eff === 'rotate' && !S.tool);
+      root.querySelectorAll('[data-act="nav-select"]').forEach(function (b) { b.classList.toggle('on', S.nav === 'select' && !S.tool); });
+      root.querySelectorAll('[data-act="nav-pan"]').forEach(function (b) { b.classList.toggle('on', S.nav === 'pan' && !S.tool); });
+      root.querySelectorAll('[data-act="nav-rotate"]').forEach(function (b) { b.classList.toggle('on', S.nav === 'rotate' && !S.tool); });
+    }
+    function setNavMode(m) {
+      if (S.mode === 'preview' && m === 'select') m = 'pan';
+      if (m !== 'select' && m !== 'pan' && m !== 'rotate') m = S.mode === 'preview' ? 'pan' : 'select';
+      S.nav = m;
+      if (m !== 'select' && S.tool) setTool(null);
+      updateNavUI();
+      updateToolbar();
+    }
+    function applyYaw(deg, pivotInfo) {
+      var ny = (((deg || 0) % 360) + 360) % 360;
+      var pv = pivotInfo;
+      if (pv === true) {
+        var vc = viewCenter();
+        pv = { scx: vc[0], scy: vc[1], world: iso.unproj((vc[0] - S.tx) / S.k, (vc[1] - S.ty) / S.k, S.cam) };
+      }
+      S.yaw = ny;
+      S.cam = iso.makeCam(ny);
+      cv().yaw = Math.round(ny * 10) / 10;
+      if (pv && pv.world) {
+        var p2 = iso.proj(pv.world[0], pv.world[1], 0, S.cam);
+        S.tx = pv.scx - p2[0] * S.k;
+        S.ty = pv.scy - p2[1] * S.k;
+        R.vp.setAttribute('transform', 'translate(' + fx(S.tx) + ',' + fx(S.ty) + ') scale(' + S.k.toFixed(4) + ')');
+      }
+      S.cache = {};
+      renderGrid();
+      renderScene();
+      updateNavUI();
+      emit('onRotate', S.yaw);
+    }
+    function scheduleYaw(deg, pivotInfo) {
+      S.pendingYaw = deg;
+      S.pendingPivot = pivotInfo;
+      if (S.rafRot) return;
+      S.rafRot = requestAnimationFrame(function () {
+        S.rafRot = 0;
+        if (S.pendingYaw != null) {
+          applyYaw(S.pendingYaw, S.pendingPivot);
+          S.pendingYaw = null;
+        }
+      });
+    }
+    function setRotation(deg, animate, doCommit) {
+      if (S.rotAnim) { cancelAnimationFrame(S.rotAnim); S.rotAnim = 0; }
+      var target = (((deg || 0) % 360) + 360) % 360;
+      var vc = viewCenter();
+      var pv = { scx: vc[0], scy: vc[1], world: iso.unproj((vc[0] - S.tx) / S.k, (vc[1] - S.ty) / S.k, S.cam) };
+      var done = function () {
+        if (!S.sel.length && S.mode === 'edit') renderProps();
+        if (doCommit && S.mode === 'edit') commit();
+      };
+      if (!animate) { applyYaw(target, pv); done(); return; }
+      var start = S.yaw;
+      var diff = ((target - start + 540) % 360) - 180;
+      if (Math.abs(diff) < 0.05) { applyYaw(target, pv); done(); return; }
+      var t0 = performance.now(), D = 320;
+      function step(now) {
+        var t = clamp((now - t0) / D, 0, 1), e = 1 - Math.pow(1 - t, 3);
+        applyYaw(start + diff * e, pv);
+        if (t < 1) S.rotAnim = requestAnimationFrame(step);
+        else { S.rotAnim = 0; done(); }
+      }
+      S.rotAnim = requestAnimationFrame(step);
+    }
+    function rotateView(deltaDeg, animate, doCommit) {
+      setRotation(S.yaw + deltaDeg, animate !== false, doCommit);
+    }
 
     /* ---------------- 渲染 ---------------- */
     function keyOf(it) {
+      var yk = Math.round(S.yaw * 10);
       return isPath(it)
-        ? 'p|' + it.ptype + '|' + JSON.stringify(it.pts) + '|' + it.width + '|' + it.h + '|' + it.h2
-        : 's|' + it.type + '|' + it.x + '|' + it.y + '|' + it.w + '|' + it.d + '|' + it.h + '|' + it.rot;
+        ? 'p|' + yk + '|' + it.ptype + '|' + JSON.stringify(it.pts) + '|' + it.width + '|' + it.h + '|' + it.h2
+        : 's|' + yk + '|' + it.type + '|' + it.x + '|' + it.y + '|' + it.w + '|' + it.d + '|' + it.h + '|' + it.rot;
     }
     function piecesOf(it) {
       var k = keyOf(it), c = S.cache[it.id];
       if (c && c.key === k) return c.pieces;
-      var p = isPath(it) ? pathPieces(it) : shapePieces(it);
+      var p = isPath(it) ? pathPieces(it, S.cam) : shapePieces(it, S.cam);
       S.cache[it.id] = { key: k, pieces: p };
       return p;
     }
 
+    function updateGridPattern() {
+      var step = S.k * T < 6 ? 5 : 1;
+      var u = iso.proj(step, 0, 0, S.cam), v = iso.proj(0, step, 0, S.cam);
+      // The tile stays anchored to world coordinates while its fill covers the viewport.
+      R.gridPattern.setAttribute('patternTransform', 'matrix(' + [
+        u[0] * S.k, u[1] * S.k, v[0] * S.k, v[1] * S.k, S.tx, S.ty
+      ].join(' ') + ')');
+      R.gridPattern.style.setProperty('--ms-grid-repeat-width', 1 / (T * S.k * step));
+    }
+
     function renderGrid() {
+      if (S.canvasOnly) return;
+      updateGridPattern();
       var c = cv(), d1 = '', d2 = '', i, a, b;
       for (i = 0; i <= c.cols; i++) {
-        a = iso.proj(i, 0, 0); b = iso.proj(i, c.rows, 0);
+        a = iso.proj(i, 0, 0, S.cam); b = iso.proj(i, c.rows, 0, S.cam);
         var s = 'M' + fx(a[0]) + ' ' + fx(a[1]) + 'L' + fx(b[0]) + ' ' + fx(b[1]);
         if (i % 5 === 0) d2 += s; else d1 += s;
       }
       for (i = 0; i <= c.rows; i++) {
-        a = iso.proj(0, i, 0); b = iso.proj(c.cols, i, 0);
+        a = iso.proj(0, i, 0, S.cam); b = iso.proj(c.cols, i, 0, S.cam);
         var s2 = 'M' + fx(a[0]) + ' ' + fx(a[1]) + 'L' + fx(b[0]) + ' ' + fx(b[1]);
         if (i % 5 === 0) d2 += s2; else d1 += s2;
       }
-      var g = [[0, 0], [c.cols, 0], [c.cols, c.rows], [0, c.rows]].map(function (p) { var s = iso.proj(p[0], p[1], 0); return fx(s[0]) + ',' + fx(s[1]); }).join(' ');
+      var g = [[0, 0], [c.cols, 0], [c.cols, c.rows], [0, c.rows]].map(function (p) { var s = iso.proj(p[0], p[1], 0, S.cam); return fx(s[0]) + ',' + fx(s[1]); }).join(' ');
       var lbl = '';
-      for (i = 0; i <= c.cols; i += 10) { a = iso.proj(i, -1.2, 0); lbl += '<text class="ms-axis-t" x="' + fx(a[0]) + '" y="' + fx(a[1]) + '" text-anchor="middle">' + i + '</text>'; }
-      for (i = 10; i <= c.rows; i += 10) { a = iso.proj(-1.2, i, 0); lbl += '<text class="ms-axis-t" x="' + fx(a[0]) + '" y="' + fx(a[1]) + '" text-anchor="middle">' + i + '</text>'; }
+      for (i = 0; i <= c.cols; i += 10) { a = iso.proj(i, -1.2, 0, S.cam); lbl += '<text class="ms-axis-t" x="' + fx(a[0]) + '" y="' + fx(a[1]) + '" text-anchor="middle">' + i + '</text>'; }
+      for (i = 10; i <= c.rows; i += 10) { a = iso.proj(-1.2, i, 0, S.cam); lbl += '<text class="ms-axis-t" x="' + fx(a[0]) + '" y="' + fx(a[1]) + '" text-anchor="middle">' + i + '</text>'; }
       R.grid.innerHTML = '<polygon class="ms-ground" points="' + g + '"/><path class="ms-grid" d="' + d1 + '"/><path class="ms-grid major" d="' + d2 + '"/>' + lbl;
     }
 
@@ -639,25 +1038,24 @@
           S.itemBounds[it.id] = unionB(S.itemBounds[it.id], p.bounds);
         });
       });
-      var g0 = all.filter(function (p) { return p.layer === 0; }).sort(function (a, b) { return a.sub - b.sub || idx[a.id] - idx[b.id]; });
-      var g1 = topo(all.filter(function (p) { return p.layer !== 0; }));
       var html = '';
-      g0.concat(g1).forEach(function (p) { html += '<g class="ms-item" data-id="' + p.id + '">' + p.html + '</g>'; });
+      orderedPieces(all, idx, S.cam).forEach(function (p) { html += '<g class="ms-item" data-id="' + p.id + '">' + p.html + '</g>'; });
       R.scene.innerHTML = html;
       applyClasses();
       renderOverlay();
       renderLevels();
     }
 
-    function itemClass(it) {
+    function itemClass(it, canvas) {
       var c = 'ms-item', d = defOf(it);
       if (isPath(it)) c += ' p-' + it.ptype;
       else if (d && d.tint) c += ' tint-' + d.tint;
+      if (d && d.isRegion) c += ' is-region';
       if (zoneable(it)) c += ' zoneable';
-      var r = riskOf(it);
+      var r = riskOf(it, canvas);
       if (r.lv) c += ' risk-' + r.lv;
       if (r.alarm) c += ' alarm';
-      if (S.sel.indexOf(it.id) >= 0 && S.mode === 'edit') c += ' sel';
+      if (!canvas && S.sel.indexOf(it.id) >= 0 && S.mode === 'edit') c += ' sel';
       return { cls: c, risk: r };
     }
     function applyClasses() {
@@ -686,6 +1084,7 @@
 
     // 标签 / 告警波纹 / 预警气泡引线 / 编辑手柄
     function renderOverlay() {
+      renderSpaceLinks();
       var k = S.k, inv = 1 / k, under = '', over = '', isSketch = cv().theme === 'sketch';
       var calloutDone = {}, cItems = curItems();
       cItems.forEach(function (it) {
@@ -698,17 +1097,17 @@
             var cx = 0, cy = 0, n = it.pts.length;
             it.pts.forEach(function (p) { cx += p[0]; cy += p[1]; });
             cx /= n; cy /= n;
-            var sc = iso.proj(cx + (it.lx || 0), cy + (it.ly || 0), 0);
+            var sc = iso.proj(cx + (it.lx || 0), cy + (it.ly || 0), 0, S.cam);
             gx = sc[0]; gy = sc[1]; ax = sc[0]; ay = sc[1];
             var bb = pathBox(it.pts, 0);
             rr = Math.max(bb.x1 - bb.x0, bb.y1 - bb.y0) * 0.35;
           } else {
             var m = midOf(it.pts), zz = it.ptype === 'belt' ? (num(it.h, 0) + num(it.h2, it.h)) / 2 + 1 : num(it.h, 0);
-            var sp = iso.proj(m[0], m[1], zz), sg = iso.proj(m[0], m[1], 0);
+            var sp = iso.proj(m[0], m[1], zz, S.cam), sg = iso.proj(m[0], m[1], 0, S.cam);
             ax = sp[0]; ay = sp[1]; gx = sg[0]; gy = sg[1];
           }
         } else {
-          var f = fpOf(it), c = iso.proj(f.x0 + f.fw / 2 + (it.lx || 0), f.y0 + f.fd / 2 + (it.ly || 0), 0);
+          var f = fpOf(it), c = iso.proj(f.x0 + f.fw / 2 + (it.lx || 0), f.y0 + f.fd / 2 + (it.ly || 0), 0, S.cam);
           gx = c[0]; gy = c[1];
           ax = isSketch ? c[0] : (b.x0 + b.x1) / 2;
           ay = isSketch ? c[1] + 10 : b.y0;
@@ -734,7 +1133,7 @@
         if (r.alarm && it.zoneId && !calloutDone[it.zoneId]) {
           // 优先锚定在该区域的主建筑（非区域底板）上
           var zoneItems = cItems.filter(function (x) { return x.zoneId === it.zoneId; });
-          var anchor = zoneItems.filter(function (x) { return !isPath(x) && x.type !== 'zone' && x.type !== 'camera'; })[0] || it;
+          var anchor = zoneItems.filter(function (x) { var dx = defOf(x); return !isPath(x) && !(dx && dx.isRegion) && x.type !== 'zone' && x.type !== 'camera'; })[0] || it;
           var ab = S.itemBounds[anchor.id] || b;
           calloutDone[it.zoneId] = 1;
           var dotX = (ab.x0 + ab.x1) / 2 + (anchor.cxOff || 0);
@@ -763,7 +1162,7 @@
     }
 
     function diamond(x0, y0, x1, y1) {
-      return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(function (p) { var s = iso.proj(p[0], p[1], 0); return fx(s[0]) + ',' + fx(s[1]); }).join(' ');
+      return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(function (p) { var s = iso.proj(p[0], p[1], 0, S.cam); return fx(s[0]) + ',' + fx(s[1]); }).join(' ');
     }
     function renderEdit() {
       var html = '', inv = 1 / S.k, hr = 5 * inv;
@@ -784,15 +1183,15 @@
           if (it && isPath(it)) {
             var pts = it.pts, closed = it.ptype === 'area', n = pts.length;
             for (var i = 0; i < n - (closed ? 0 : 1); i++) {
-              var a = pts[i], c = pts[(i + 1) % n], m = iso.proj((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, 0);
+              var a = pts[i], c = pts[(i + 1) % n], m = iso.proj((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, 0, S.cam);
               html += '<circle class="ms-handle mid" data-h="m" data-i="' + i + '" cx="' + fx(m[0]) + '" cy="' + fx(m[1]) + '" r="' + fx(hr * 0.8) + '"><title>拖拽插入顶点</title></circle>';
             }
             pts.forEach(function (p, i) {
-              var s = iso.proj(p[0], p[1], 0);
+              var s = iso.proj(p[0], p[1], 0, S.cam);
               html += '<circle class="ms-handle" data-h="v" data-i="' + i + '" cx="' + fx(s[0]) + '" cy="' + fx(s[1]) + '" r="' + fx(hr) + '"><title>拖拽移动 · 双击删除</title></circle>';
             });
           } else if (it) {
-            var f2 = fpOf(it), s2 = iso.proj(f2.x1, f2.y1, 0);
+            var f2 = fpOf(it), s2 = iso.proj(f2.x1, f2.y1, 0, S.cam);
             html += '<g data-id="' + it.id + '"><circle class="ms-handle rs" data-h="rs" cx="' + fx(s2[0]) + '" cy="' + fx(s2[1]) + '" r="' + fx(hr) + '"><title>拖拽调整占地尺寸</title></circle></g>';
           }
         }
@@ -809,8 +1208,8 @@
           var dp = S.draft.slice();
           if (S.cursor) dp.push([snap(S.cursor[0]), snap(S.cursor[1])]);
           if (S.tool && S.tool.ptype === 'area' && dp.length > 2) dp.push(dp[0]);
-          html += '<path class="ms-draft" d="' + dp.map(function (p, i) { var s = iso.proj(p[0], p[1], 0); return (i ? 'L' : 'M') + fx(s[0]) + ' ' + fx(s[1]); }).join('') + '"/>';
-          S.draft.forEach(function (p) { var s = iso.proj(p[0], p[1], 0); html += '<circle class="ms-draft-pt" cx="' + fx(s[0]) + '" cy="' + fx(s[1]) + '" r="' + fx(3 * inv) + '"/>'; });
+          html += '<path class="ms-draft" d="' + dp.map(function (p, i) { var s = iso.proj(p[0], p[1], 0, S.cam); return (i ? 'L' : 'M') + fx(s[0]) + ' ' + fx(s[1]); }).join('') + '"/>';
+          S.draft.forEach(function (p) { var s = iso.proj(p[0], p[1], 0, S.cam); html += '<circle class="ms-draft-pt" cx="' + fx(s[0]) + '" cy="' + fx(s[1]) + '" r="' + fx(3 * inv) + '"/>'; });
         }
         if (S.op && S.op.type === 'marquee' && S.op.cur) {
           var a0 = S.op.start, a1 = S.op.cur;
@@ -821,7 +1220,9 @@
     }
 
     /* ---------------- 历史记录 ---------------- */
-    function snapshot() { return JSON.stringify(S.layout); }
+    function snapshot() {
+      return JSON.stringify(Object.assign({}, S.layout, { canvas: Object.assign({}, cv(), { theme: undefined }) }));
+    }
     function commit(silent) {
       var s = snapshot();
       if (S.hist[S.hi] === s) return;
@@ -830,20 +1231,24 @@
       if (S.hist.length > 100) S.hist.shift();
       S.hi = S.hist.length - 1;
       updateToolbar();
-      if (!silent) emit('onChange', getLayout());
+      if (!silent) emit('onChange', getLayout(), spaceReady ? (activeSpace ? activeSpace.id : '') : undefined);
     }
     function restore(i) {
       if (i < 0 || i >= S.hist.length) return;
       S.hi = i;
       S.layout = normalizeLayout(JSON.parse(S.hist[i]));
+      S.yaw = (((num(cv().yaw, 0) % 360) + 360) % 360);
+      S.cam = iso.makeCam(S.yaw);
+      S.cache = {};
       if (!levels().some(function (l) { return l.id === S.level; })) S.level = levels()[0].id;
       S.sel = S.sel.filter(byId);
       applyTheme();
       renderGrid();
       renderScene();
       renderProps();
+      updateNavUI();
       updateToolbar();
-      emit('onChange', getLayout());
+      emit('onChange', getLayout(), spaceReady ? (activeSpace ? activeSpace.id : '') : undefined);
     }
     function undo() { restore(S.hi - 1); }
     function redo() { restore(S.hi + 1); }
@@ -862,7 +1267,7 @@
         id: uid('s'), type: type, name: D.name, level: S.level,
         x: snap(cx - D.w / 2), y: snap(cy - D.d / 2), w: D.w, d: D.d, h: D.h, rot: 0,
         zoneId: D.zone && type !== 'camera' ? nextZoneId() : '', baseRisk: 0,
-        showLabel: !!D.zone && type !== 'camera', sensors: '', owner: '', phone: '', note: ''
+        showLabel: !!D.zone || type === 'sign', sensors: '', owner: '', phone: '', note: ''
       };
       items().push(it);
       S.sel = [it.id];
@@ -874,7 +1279,7 @@
       var clean = [];
       pts.forEach(function (p) { var l = clean[clean.length - 1]; if (!l || Math.hypot(l[0] - p[0], l[1] - p[1]) > 1e-6) clean.push(p); });
       if (clean.length < (P.closed ? 3 : 2)) { toast(P.closed ? '多边形至少需要 3 个点' : '至少需要 2 个点'); return null; }
-      var it = { id: uid('p'), kind: 'path', ptype: ptype, name: P.name, level: S.level, pts: clean, width: P.width, h: P.h, zoneId: P.zone ? nextZoneId() : '', baseRisk: 0, showLabel: ptype === 'area' || ptype === 'belt' || ptype === 'roadway', sensors: '', owner: '', phone: '', note: '' };
+      var it = { id: uid('p'), kind: 'path', ptype: ptype, name: P.name, level: S.level, pts: clean, width: P.width, h: P.h, zoneId: P.zone ? nextZoneId() : '', baseRisk: 0, showLabel: ptype === 'area' || ptype === 'belt' || ptype === 'roadway' || ptype === 'pipe', sensors: '', owner: '', phone: '', note: '' };
       if (ptype === 'belt') it.h2 = P.h2;
       items().push(it);
       S.sel = [it.id];
@@ -935,6 +1340,7 @@
     function setTool(t) {
       S.tool = t;
       S.draft = t && t.kind === 'path' ? [] : null;
+      if (t && S.mode === 'edit') S.nav = 'select';
       R.stage.classList.toggle('drawing', !!t);
       root.querySelectorAll('.ms-lib-item').forEach(function (n) {
         var on = t && (n.getAttribute('data-type') === t.type || n.getAttribute('data-ptype') === t.ptype);
@@ -942,6 +1348,7 @@
       });
       if (t) { S.sel = []; applyClasses(); renderProps(); }
       renderEdit();
+      updateNavUI();
       updateToolbar();
     }
     function finishDraft() {
@@ -952,6 +1359,285 @@
     }
 
     /* ---------------- 组件库 ---------------- */
+    function showLibraryTab(showSpaces) {
+      R.componentsPane.hidden = showSpaces;
+      R.spacesPane.hidden = !showSpaces;
+      R.componentsTab.setAttribute('aria-selected', String(!showSpaces));
+      R.spacesTab.setAttribute('aria-selected', String(showSpaces));
+      R.componentsTab.tabIndex = showSpaces ? -1 : 0;
+      R.spacesTab.tabIndex = showSpaces ? 0 : -1;
+    }
+
+    function resolvedEntrySpaceId() {
+      return entrySpaceId && (!spaceReady || spacesById.has(entrySpaceId)) ? entrySpaceId : '';
+    }
+
+    function isDescendantOrSelf(node, targetId) {
+      if (!targetId) return true;
+      var cur = node;
+      while (cur) {
+        if (cur.id === targetId) return true;
+        cur = cur.parent;
+      }
+      return false;
+    }
+
+    function setEntrySpace(nextId, silent) {
+      var id = typeof nextId === 'string' ? nextId : '';
+      if (id && spaceReady && !spacesById.has(id)) id = '';
+      var changed = entrySpaceId !== id;
+      entrySpaceId = id;
+      if (spaceReady) {
+        if (S.canvasOnly) {
+          openSpace(resolvedEntrySpaceId(), true);
+        } else {
+          renderSpaceNavigation();
+          renderProps();
+        }
+      } else {
+        renderProps();
+      }
+      if (!silent && changed) emit('onEntrySpaceChange', entrySpaceId);
+    }
+
+    function spaceNamesHTML(nodes) {
+      if (!nodes.length) return '';
+      return '<ul class="ms-space-names" role="list">' + nodes.map(function (node) {
+        return '<li>' + spaceButton(node.id, node.name, activeSpace && activeSpace.id === node.id, true) + spaceNamesHTML(node.children) + '</li>';
+      }).join('') + '</ul>';
+    }
+
+    function spaceButton(id, name, current, showEntryBadge) {
+      var isEntry = showEntryBadge && id === resolvedEntrySpaceId();
+      return '<button type="button" data-space="' + esc(id) + '"' + (current ? ' aria-current="location"' : '') + '><span>' + esc(name) + '</span>' +
+        (isEntry ? '<em class="ms-space-entry-tag">大屏入口</em>' : '') + '</button>';
+    }
+
+    function renderSpaceNavigation() {
+      R.spacesPane.innerHTML = spaceRoots.length
+        ? spaceButton('', '全部空间', !activeSpace, true) + spaceNamesHTML(spaceRoots)
+        : '<p class="ms-space-empty">暂无空间</p>';
+      var path = [], node = activeSpace;
+      while (node) { path.unshift(node); node = node.parent; }
+      R.spacePath.hidden = !spaceRoots.length || (S.canvasOnly && !canvasDrill);
+      var entryId = resolvedEntrySpaceId();
+      var entryNode = entryId ? spacesById.get(entryId) : null;
+      var breadcrumb = '';
+      if (S.canvasOnly && canvasDrill && entryNode) {
+        var startIdx = path.indexOf(entryNode);
+        var trail = startIdx >= 0 ? path.slice(startIdx) : [entryNode];
+        breadcrumb = trail.map(function (entry, idx) {
+          return (idx ? '<span aria-hidden="true">›</span>' : '') + spaceButton(entry.id, entry.name, entry === activeSpace, false);
+        }).join('');
+      } else {
+        breadcrumb = spaceButton('', '全部空间', !activeSpace, false) + path.map(function (entry) {
+          return '<span aria-hidden="true">›</span>' + spaceButton(entry.id, entry.name, entry === activeSpace, false);
+        }).join('');
+      }
+      R.spacePath.innerHTML = breadcrumb + (cv().mockSpace ? '<span class="ms-space-sample">示例图</span>' : '');
+    }
+
+    function resolveSpaceLayout(id, next) {
+      var saved = typeof opts.getSpaceLayout === 'function' ? opts.getSpaceLayout(id, next, next === spaceRoots[0]) : null;
+      var legacyMockOnly = saved && saved.canvas && saved.canvas.mockSpace === true
+        && (!Array.isArray(saved.items) || saved.items.every(function (item) { return /^mock-(shape-\d+|route)$/.test(item.id); }));
+      var surface = isSurfaceSpace(next);
+      var isMineSurface = next && (surface || next.depth === 0);
+      var initialCanvas = isMineSurface && MS.demoLayout ? MS.demoLayout.canvas : initLayout.canvas;
+      var wrongSurfacePreset = surface && saved && saved.canvas && saved.canvas.mockSpace >= 2
+        && Array.isArray(saved.levels) && saved.levels.length === 1 && saved.levels[0].kind === 'ug';
+      var layout = saved && !legacyMockOnly && !wrongSurfacePreset
+        ? Object.assign({}, saved, { canvas: Object.assign({}, saved.canvas, { title: next ? next.name : '全部空间' }) })
+        : mockSpaceLayout(next, saved && saved.canvas ? saved.canvas : initialCanvas);
+      if (wrongSurfacePreset) {
+        layout.items = layout.items.concat((saved.items || []).filter(function (item) { return !/^preset-[sp]-\d+$/.test(item.id); }));
+      }
+      // Upgrade saved mockSpace v2 preset items so missing component labels appear without losing user edits.
+      if (saved && !legacyMockOnly && !wrongSurfacePreset && saved.canvas && saved.canvas.mockSpace === 2 && Array.isArray(layout.items)) {
+        var freshMock = mockSpaceLayout(next, layout.canvas);
+        var freshById = {};
+        (freshMock.items || []).forEach(function (item) { freshById[item.id] = item; });
+        layout.items = layout.items.map(function (item) {
+          var ref = freshById[item.id];
+          if (!ref) return item;
+          var upgraded = Object.assign({}, item);
+          if (ref.showLabel && !upgraded.showLabel) upgraded.showLabel = true;
+          if (!upgraded.name && ref.name) upgraded.name = ref.name;
+          return upgraded;
+        });
+        layout.canvas = Object.assign({}, layout.canvas, { mockSpace: 3 });
+      }
+      // Older node scenes include hidden demo fixtures. Keep only placed components.
+      if (next && layout.canvas.mockSpace === true && Array.isArray(layout.items)) {
+        layout.items = layout.items.filter(function (item) { return !/^mock-(shape-\d+|route)$/.test(item.id); });
+      }
+      return layout;
+    }
+
+    function openSpace(id, reload) {
+      var next = id ? spacesById.get(id) : null;
+      if (id && !next) return;
+      if (!reload && activeSpace === next) return;
+      activeSpace = next;
+      root.classList.toggle('ms-space-children-only', !!activeSpace);
+      var layout = resolveSpaceLayout(id, next);
+      if (isSurfaceSpace(next) && layout.levels && layout.levels.some(function (level) { return level.id === 'surface'; })) S.level = 'surface';
+      else if (!reload) S.level = layout.levels && layout.levels.length ? layout.levels[0].id : 'surface';
+      if (S.rotAnim) { cancelAnimationFrame(S.rotAnim); S.rotAnim = 0; }
+      S.dragType = null;
+      setTool(null);
+      closeDrawer();
+      setLayout(layout);
+      S.hist = []; S.hi = -1;
+      commit(true);
+      renderSpaceNavigation();
+    }
+
+    function projectSurfaceLayout(id, cam) {
+      var node = spacesById.get(id);
+      if (!node) return null;
+      var layout = node === activeSpace ? S.layout : normalizeLayout(resolveSpaceLayout(id, node));
+      var surface = layout.levels.find(function (level) { return level.id === 'surface'; }) ||
+        layout.levels.find(function (level) { return level.kind === 'surface'; }) || layout.levels[0];
+      var parts = [], order = Object.create(null), styles = Object.create(null), labels = [];
+      var bounds = null, shaft = null, zones = new Set(), risk = 0;
+      var surfaceItems = layout.items.filter(function (it) { return it.level === surface.id; });
+      surfaceItems.forEach(function (it, index) {
+        var path = isPath(it), b = null;
+        var pieces = path ? pathPieces(it, cam) : shapePieces(it, cam);
+        if (!pieces.length) return;
+        var style = itemClass(it, layout.canvas);
+        order[it.id] = index;
+        styles[it.id] = { className: style.cls, color: style.risk.lv ? '' : it.color };
+        pieces.forEach(function (piece) { parts.push(piece); b = unionB(b, piece.bounds); });
+        bounds = unionB(bounds, b);
+        if (it.zoneId) zones.add(it.zoneId);
+        if (style.risk.lv && (!risk || style.risk.lv < risk)) risk = style.risk.lv;
+        if (it.type === 'headframe' && !shaft) {
+          var fp = fpOf(it);
+          shaft = [(fp.x0 + fp.x1) / 2, (fp.y0 + fp.y1) / 2];
+        }
+        if (layout.canvas.showLabels && it.showLabel && it.name) {
+          labels.push({ x: (b.x0 + b.x1) / 2, y: b.y0, text: it.name, risk: style.risk.lv });
+        }
+      });
+      return {
+        html: orderedPieces(parts, order, cam).map(function (p) {
+          var style = styles[p.id];
+          return '<g data-surface-item="' + esc(p.id) + '" class="' + style.className + '"' +
+            (style.color ? ' style="--c:' + esc(style.color) + '"' : '') + '>' + p.html + '</g>';
+        }).join(''),
+        bounds: bounds, labels: labels, shaft: shaft, cols: layout.canvas.cols, rows: layout.canvas.rows,
+        count: surfaceItems.length, risk: risk, alarmCount: S.alarms.filter(function (alarm) { return zones.has(alarm.zoneId); }).length
+      };
+    }
+
+    function setSpaceTree(nodes) {
+      var last = activeSpace && activeSpace.id;
+      var initial = !spaceReady;
+      spacesById.clear();
+      function index(list, parent, depth) {
+        return (Array.isArray(list) ? list : []).map(function (item) {
+          var node = { id: item.id, name: item.name, parent: parent, depth: depth };
+          spacesById.set(node.id, node);
+          node.children = index(item.children, node, depth + 1);
+          return node;
+        });
+      }
+      spaceRoots = index(nodes, null, 0);
+      spaceReady = true;
+      var entryId = resolvedEntrySpaceId();
+      var targetInitial = S.canvasOnly ? entryId : '';
+      if (initial || (last && !spacesById.has(last))) openSpace(targetInitial, true);
+      else if (S.canvasOnly && entryId && !isDescendantOrSelf(last ? spacesById.get(last) : null, entryId)) openSpace(entryId, true);
+      else {
+        activeSpace = last ? spacesById.get(last) : null;
+        cv().title = activeSpace ? activeSpace.name : '全部空间';
+        applyTheme();
+        renderSpaceNavigation();
+        renderSpaceLinks();
+        renderProps();
+        fit(false);
+      }
+    }
+
+    function spaceTiles() {
+      var next = activeSpace ? activeSpace.children : spaceRoots;
+      var cols = Math.max(1, num(cv().cols, 52)), rows = Math.max(1, num(cv().rows, 32));
+      var rootBaseX = 5, rootBaseY = rows + 2;
+      if (!activeSpace) {
+        var cItems = curItems();
+        if (cItems.length) {
+          var minX = Infinity, maxY = -Infinity;
+          cItems.forEach(function (it) {
+            if (isPath(it)) {
+              (it.pts || []).forEach(function (pt) {
+                if (pt[0] < minX) minX = pt[0];
+                if (pt[1] > maxY) maxY = pt[1];
+              });
+            } else {
+              var f = fpOf(it);
+              if (f.x0 < minX) minX = f.x0;
+              if (f.y1 > maxY) maxY = f.y1;
+            }
+          });
+          if (isFinite(maxY)) {
+            rootBaseX = isFinite(minX) ? Math.max(0, minX) + 4 : 5;
+            rootBaseY = maxY + 2;
+          }
+        }
+      }
+      var key = [S.yaw, cols, rows, activeSpace ? activeSpace.id : '', rootBaseX, rootBaseY].join(':');
+      if (spaceTileCache && spaceTileCache.nodes === next && spaceTileCache.key === key) return spaceTileCache.tiles;
+      var columns = Math.max(1, Math.min(next.length, Math.floor(cols / 16)));
+      var columnsWidth = cols / columns;
+      var rowsHeight = rows / Math.max(1, Math.ceil(next.length / columns));
+      var tiles = next.map(function (node, i) {
+        var w = 15, d = 8, x = rootBaseX + (i % 3) * 19, y = rootBaseY + Math.floor(i / 3) * 11, model;
+        if (activeSpace && !isSurfaceSpace(activeSpace)) {
+          var types = ['minefield', 'horizon', 'miningArea', 'sublevel', 'workfaceZone'];
+          var shape = SH.map[types[Math.min(node.depth, types.length - 1)]];
+          w = Math.min(24, columnsWidth * .78);
+          d = Math.min(w * shape.d / shape.w, rowsHeight * .66);
+          x = (i % columns + .5) * columnsWidth - w / 2;
+          y = (Math.floor(i / columns) + .5) * rowsHeight - d / 2;
+          model = iso.renderShape(shape.build, { x: x, y: y, w: w, d: d, h: shape.h, rot: 0 }, { cam: S.cam, hidden: false });
+        }
+        var points = [[x, y], [x + w, y], [x + w, y + d], [x, y + d]].map(function (p) {
+          return iso.proj(p[0], p[1], 0, S.cam);
+        });
+        var center = model
+          ? [(model.bounds.x0 + model.bounds.x1) / 2, model.bounds.y1]
+          : iso.proj(x + w / 2, y + d / 2, 0, S.cam);
+        return { node: node, points: points, model: model, center: center };
+      });
+      spaceTileCache = { nodes: next, key: key, tiles: tiles };
+      return tiles;
+    }
+
+    function renderSpaceLinks() {
+      var interactive = S.mode === 'preview' && (!S.canvasOnly || canvasDrill);
+      R.spaceEmpty.hidden = !activeSpace || activeSpace.children.length > 0 || curItems().length > 0 || (S.canvasOnly && !canvasDrill);
+      if (!R.spaceEmpty.hidden) R.spaceEmpty.textContent = S.mode === 'edit' ? '从左侧组件库拖入组件' : '当前空间没有下级节点';
+      var tiles = spaceTiles();
+      if (renderedSpaceTiles !== tiles) {
+        R.spaceModels.innerHTML = tiles.map(function (tile) {
+          return tile.model ? '<g class="ms-item is-region ms-space-model">' + tile.model.html + '</g>' : '';
+        }).join('');
+        renderedSpaceTiles = tiles;
+      }
+      R.spaceLinks.innerHTML = tiles.map(function (tile) {
+        var node = tile.node, label = node.name, w = Math.max(72, textW(label) + 30), offset = tile.model ? 21 : 0;
+        return '<g class="ms-space-tile' + (tile.model ? ' has-model' : '') + '"' +
+          (interactive ? ' data-space="' + esc(node.id) + '" role="button" tabindex="0" aria-label="下钻至 ' + esc(label) + '"' : '') +
+          '><polygon points="' + tile.points.map(function (p) { return fx(p[0]) + ',' + fx(p[1]); }).join(' ') + '"/>' +
+          '<g class="ms-space-tag" transform="translate(' + fx(tile.center[0]) + ',' + fx(tile.center[1]) + ') scale(' + (1 / S.k).toFixed(4) + ')">' +
+          (tile.model ? '<path d="M0 0v7" aria-hidden="true"/>' : '') +
+          '<rect x="' + (-w / 2) + '" y="' + (offset - 13) + '" width="' + w + '" height="26" rx="5"/>' +
+          '<text y="' + offset + '" text-anchor="middle" dominant-baseline="central">' + esc(label) + '</text></g></g>';
+      }).join('');
+    }
+
     function buildLibrary() {
       var html = '';
       SH.cats.forEach(function (c) {
@@ -963,13 +1649,13 @@
         });
         html += '</div></div>';
       });
-      html += '<div class="ms-cat" data-cat="path"><div class="ms-cat-h">折线工具（点击后在画布逐点绘制）<b>▾</b></div><div class="ms-cat-b">';
+      html += '<div class="ms-cat" data-cat="path"><div class="ms-cat-h">折线工具（拖入或点击后逐点绘制）<b>▾</b></div><div class="ms-cat-b">';
       var sample = [[0, 4], [4, 4], [6, 1.5], [10, 1.5]];
       SH.paths.forEach(function (P) {
         var fake = { id: 'thumb', kind: 'path', ptype: P.ptype, pts: P.closed ? [[0, 0], [7, 0], [8, 5], [1, 6]] : sample, width: P.width, h: P.h, h2: P.h2 != null ? P.h2 + 2 : P.h };
         var ps = pathPieces(fake), h = '', b = null;
         ps.forEach(function (p) { h += p.html; b = unionB(b, p.bounds); });
-        html += '<div class="ms-lib-item path-tool" data-ptype="' + P.ptype + '" data-name="' + esc(P.name) + '" title="' + esc(P.name + '：' + P.desc) + '">' +
+        html += '<div class="ms-lib-item path-tool" draggable="true" data-ptype="' + P.ptype + '" data-name="' + esc(P.name) + '" title="' + esc(P.name + '：' + P.desc) + '">' +
           thumbSvg(h, b, 'p-' + P.ptype, 6) + '<span>' + esc(P.name) + '</span></div>';
       });
       html += '</div></div>';
@@ -986,13 +1672,28 @@
       S.op = { type: 'pan', sx: e.clientX, sy: e.clientY, tx: S.tx, ty: S.ty, moved: false, item: hitItem(e.target) };
       R.stage.classList.add('panning');
     }
+    function startRotate(e) {
+      if (S.rotAnim) { cancelAnimationFrame(S.rotAnim); S.rotAnim = 0; }
+      var vc = viewCenter();
+      var pv = { scx: vc[0], scy: vc[1], world: iso.unproj((vc[0] - S.tx) / S.k, (vc[1] - S.ty) / S.k, S.cam) };
+      S.op = { type: 'rotate', sx: e.clientX, sy: e.clientY, yaw0: S.yaw, moved: false, item: hitItem(e.target), pivot: pv };
+      R.stage.classList.add('rotating');
+    }
     function onDown(e) {
+      if (e.button === 0 && e.target.closest('[data-space]')) return;
       R.stage.focus({ preventScroll: true });
-      if (e.button === 1 || e.button === 2 || S.space) { e.preventDefault(); R.svg.setPointerCapture(e.pointerId); startPan(e); return; }
+      if (e.button === 2 || (e.button === 0 && e.altKey)) { e.preventDefault(); R.svg.setPointerCapture(e.pointerId); startRotate(e); return; }
+      if (e.button === 1 || S.space) { e.preventDefault(); R.svg.setPointerCapture(e.pointerId); startPan(e); return; }
       if (e.button !== 0) return;
       R.svg.setPointerCapture(e.pointerId);
       var w = toWorld(e);
-      if (S.mode === 'preview') { startPan(e); return; }
+      if (S.mode === 'preview') {
+        if (S.nav === 'rotate') startRotate(e);
+        else startPan(e);
+        return;
+      }
+      if (!S.tool && S.nav === 'pan') { startPan(e); return; }
+      if (!S.tool && S.nav === 'rotate') { startRotate(e); return; }
       if (S.tool && S.tool.kind === 'shape') {
         addShape(S.tool.type, w[0], w[1]);
         if (!e.shiftKey) setTool(null);
@@ -1041,7 +1742,7 @@
     function onMove(e) {
       var w = toWorld(e);
       S.cursor = w;
-      R.coord.textContent = 'X ' + w[0].toFixed(1) + '  Y ' + w[1].toFixed(1) + '  ·  ' + Math.round(S.k * 100) + '%';
+      R.coord.textContent = 'X ' + w[0].toFixed(1) + '  Y ' + w[1].toFixed(1) + '  ·  ' + Math.round(S.k * 100) + '%  ·  ' + (Math.round(S.yaw) % 360) + '°';
       var op = S.op;
       if (!op) {
         if (S.mode === 'edit' && S.tool) renderEdit();
@@ -1051,11 +1752,15 @@
         var mx = e.clientX - op.sx, my = e.clientY - op.sy;
         if (Math.abs(mx) + Math.abs(my) > 3) op.moved = true;
         setView(S.k, op.tx + mx, op.ty + my);
+      } else if (op.type === 'rotate') {
+        var rmx = e.clientX - op.sx;
+        if (Math.abs(rmx) > 3) op.moved = true;
+        scheduleYaw(op.yaw0 + rmx * 0.45, op.pivot);
       } else if (op.type === 'move') {
         var dx = snap(w[0] - op.start[0]), dy = snap(w[1] - op.start[1]);
         if (dx === op.dx && dy === op.dy) return;
         op.dx = dx; op.dy = dy;
-        var s = iso.proj(dx, dy, 0), tr = 'translate(' + fx(s[0]) + ',' + fx(s[1]) + ')';
+        var s = iso.proj(dx, dy, 0, S.cam), tr = 'translate(' + fx(s[0]) + ',' + fx(s[1]) + ')';
         op.ids.forEach(function (id) {
           root.querySelectorAll('svg [data-id="' + id + '"]').forEach(function (n) { n.setAttribute('transform', tr); });
         });
@@ -1078,13 +1783,22 @@
     function onUp(e) {
       var op = S.op;
       S.op = null;
-      R.stage.classList.remove('panning');
+      R.stage.classList.remove('panning', 'rotating');
       try { R.svg.releasePointerCapture(e.pointerId); } catch (er) { /* noop */ }
       if (!op) return;
       if (op.type === 'pan') {
         if (!op.moved && S.mode === 'preview' && e.button === 0) {
           if (op.item && zoneable(op.item)) openDrawer(op.item.id, true);
           else closeDrawer();
+        }
+      } else if (op.type === 'rotate') {
+        if (S.pendingYaw != null) { applyYaw(S.pendingYaw, S.pendingPivot); S.pendingYaw = null; }
+        if (!op.moved && S.mode === 'preview' && e.button === 0) {
+          if (op.item && zoneable(op.item)) openDrawer(op.item.id, true);
+          else closeDrawer();
+        } else if (op.moved && S.mode === 'edit') {
+          if (!S.sel.length) renderProps();
+          commit();
         }
       } else if (op.type === 'move') {
         if (op.dx || op.dy) {
@@ -1117,11 +1831,20 @@
     function onKey(e) {
       var tag = (e.target && e.target.tagName) || '';
       if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
+      if ((e.key === ' ' || e.key === 'Enter') && e.target.closest && e.target.closest('[data-space]')) return;
       if (!S.hover && !root.contains(document.activeElement)) return;
       var mod = e.ctrlKey || e.metaKey, k = e.key;
-      if (k === ' ') { if (!S.space) { S.space = true; R.stage.classList.add('pan'); } e.preventDefault(); return; }
+      if (k === ' ') { if (!S.space) { S.space = true; updateNavUI(); } e.preventDefault(); return; }
+      if (!mod && (k === 'q' || k === 'Q')) { rotateView(-45, true); return; }
+      if (!mod && (k === 'e' || k === 'E')) { rotateView(45, true); return; }
+      if (!mod && k === '0') { setRotation(0, true); return; }
+      if (!mod && (k === 'h' || k === 'H')) { setNavMode('pan'); return; }
+      if (!mod && (k === 'o' || k === 'O')) { setNavMode('rotate'); return; }
+      if (!mod && (k === 'v' || k === 'V') && S.mode === 'edit') { setNavMode('select'); return; }
       if (k === 'Escape') {
         if (S.tool) setTool(null);
+        else if (S.mode === 'edit' && S.nav !== 'select') setNavMode('select');
+        else if (S.mode === 'preview' && S.nav !== 'pan') setNavMode('pan');
         else if (S.mode === 'preview') closeDrawer();
         else setSel([]);
         return;
@@ -1145,25 +1868,23 @@
         renderScene(); renderProps(); commit();
       }
     }
-    function onKeyUp(e) { if (e.key === ' ') { S.space = false; R.stage.classList.remove('pan'); } }
+    function onKeyUp(e) { if (e.key === ' ') { S.space = false; updateNavUI(); } }
 
     /* ---------------- 属性面板 ---------------- */
     function fld(label, f, val, type, extra, full) {
-      var inp;
+      var inp, id = tabsId + '-field-' + f;
       if (type === 'select') {
-        inp = '<select class="ms-select" data-f="' + f + '">' + extra.map(function (o) {
+        inp = '<select class="ms-select" id="' + id + '" data-f="' + f + '">' + extra.map(function (o) {
           return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(val) ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
         }).join('') + '</select>';
-      } else if (type === 'textarea') {
-        inp = '<textarea class="ms-textarea" data-f="' + f + '" placeholder="' + esc(extra || '') + '">' + esc(val) + '</textarea>';
       } else if (type === 'chk') {
-        return '<div class="ms-f-row chk' + (full ? ' full' : '') + '"><input type="checkbox" data-f="' + f + '" data-t="chk" id="msf_' + f + '"' + (val ? ' checked' : '') + '><label for="msf_' + f + '">' + label + '</label></div>';
-      } else if (type === 'ro') {
-        inp = '<input class="ms-input" value="' + esc(val) + '" disabled>';
+        return '<div class="ms-f-row chk' + (full ? ' full' : '') + '"><input type="checkbox" data-f="' + f + '" data-t="chk" id="' + id + '"' + (val ? ' checked' : '') + '><label for="' + id + '">' + label + '</label></div>';
+      } else if (type === 'display') {
+        return '<div class="ms-f-row' + (full ? ' full' : '') + '"><label>' + label + '</label><span class="ms-prop-value">' + esc(val) + '</span></div>';
       } else {
-        inp = '<input class="ms-input" data-f="' + f + '" data-t="' + (type || 'text') + '" type="' + (type === 'num' ? 'number' : type === 'color' ? 'color' : 'text') + '"' + (type === 'num' ? ' step="' + (extra || 0.5) + '"' : '') + ' value="' + esc(val) + '"' + (type === 'color' ? ' style="padding:2px"' : '') + '>';
+        inp = '<input class="ms-input" id="' + id + '" data-f="' + f + '" data-t="' + (type || 'text') + '" type="' + (type === 'num' ? 'number' : type === 'color' || type === 'tel' ? type : 'text') + '"' + (type === 'num' ? ' step="' + (extra || 0.5) + '"' : '') + ' value="' + esc(val) + '"' + (type === 'color' ? ' style="padding:2px"' : '') + '>';
       }
-      return '<div class="ms-f-row' + (full ? ' full' : '') + '"><label>' + label + '</label>' + inp + '</div>';
+      return '<div class="ms-f-row' + (full ? ' full' : '') + '"><label for="' + id + '">' + label + '</label>' + inp + '</div>';
     }
     function sec(title, body, key) {
       return '<div class="ms-sec" data-sec="' + key + '"><div class="ms-sec-h">' + title + '<span>▾</span></div><div class="ms-sec-b">' + body + '</div></div>';
@@ -1172,18 +1893,38 @@
       var btn = function (lv, t, c) { return '<button data-risk="' + lv + '" class="' + (+val === lv ? 'on' : '') + '" style="' + (c ? 'color:' + c : '') + '">' + t + '</button>'; };
       return '<div class="ms-f-row full"><label>固有风险等级（四色分级管控）</label><div class="ms-risk-pick">' + btn(0, '无', '') + btn(1, '红', RISK[1].color) + btn(2, '橙', RISK[2].color) + btn(3, '黄', RISK[3].color) + btn(4, '蓝', RISK[4].color) + '</div></div>';
     }
-    function bindSec(it) {
-      return sec('区域与报警绑定',
-        fld('区域编码 zoneId（报警按此路由到该区域）', 'zoneId', it.zoneId || '', 'text', null, true) +
-        riskPick(it.baseRisk || 0) +
-        fld('关联测点 / 传感器', 'sensors', it.sensors || '', 'textarea', '如: CH4-01, CO-03, 视频通道 12', true) +
-        fld('安全负责人', 'owner', it.owner || '') +
-        fld('应急电话', 'phone', it.phone || '') +
-        fld('备注', 'note', it.note || '', 'text', null, true), 'bind');
+    function componentLocation(it) {
+      var path = [], node = activeSpace;
+      while (node) { path.unshift(node.name); node = node.parent; }
+      if (path.length && levels().length === 1) return path.join(' / ');
+      var layer = levelName(it.level || S.level);
+      if (!path.length && spaceReady && layer !== '全部空间') path.push('全部空间');
+      return path.concat(layer).join(' / ');
+    }
+    function componentGeometry(it) {
+      if (!isPath(it)) {
+        return fld('朝向', 'rot', it.rot || 0, 'select', [[0, '0°'], [90, '90°'], [180, '180°'], [270, '270°']]) +
+          fld('X坐标', 'x', it.x, 'num') + fld('Y坐标', 'y', it.y, 'num') +
+          fld('宽', 'w', it.w, 'num') + fld('高', 'h', it.h, 'num') + fld('深度', 'd', it.d, 'num');
+      }
+      var bounds = pathBox(it.pts, 0), start = it.pts[0];
+      var end = start && it.pts.find(function (pt) { return pt[0] !== start[0] || pt[1] !== start[1]; });
+      var direction = end ? Math.round((Math.atan2(end[1] - start[1], end[0] - start[0]) * 180 / Math.PI + 360) % 360) % 360 + '°' : '—';
+      var height = ['belt', 'pipe', 'fence', 'roadway'].indexOf(it.ptype) >= 0;
+      return fld('朝向', '', direction, 'display') +
+        fld('X坐标', '', start ? fx2(bounds.x0) : '—', 'display') +
+        fld('Y坐标', '', start ? fx2(bounds.y0) : '—', 'display') +
+        (it.ptype === 'area' || it.ptype === 'fence'
+          ? fld('宽', '', start ? fx2(bounds.x1 - bounds.x0) : '—', 'display')
+          : fld('宽', 'width', it.width, 'num', .1)) +
+        (height ? fld(it.ptype === 'belt' ? '高（起点）' : '高', 'h', it.h, 'num', .1) : fld('高', '', '—', 'display')) +
+        fld('深度', '', start ? fx2(bounds.y1 - bounds.y0) : '—', 'display') +
+        (it.ptype === 'belt' ? fld('高（终点）', 'h2', it.h2, 'num', .5) : '') +
+        '<div class="ms-f-row full ms-prop-note">拖拽顶点调整位置，双击顶点可删除</div>';
     }
     function renderProps() {
       if (S.mode !== 'edit') return;
-      var html = '', title = '画布属性';
+      var html = '', title = '空间属性';
       var lvOpts = levels().map(function (l) { return [l.id, l.name + (l.elev ? ' (' + l.elev + ')' : '')]; });
       if (S.sel.length > 1) {
         title = '多选（' + S.sel.length + '）';
@@ -1192,56 +1933,39 @@
       } else if (S.sel.length === 1) {
         var it = byId(S.sel[0]), D = defOf(it);
         title = (D ? D.name : '组件') + ' 属性';
-        if (isPath(it)) {
-          var g = fld('名称', 'name', it.name || '', 'text', null, true) +
-            fld('所属层/水平', 'level', it.level || S.level, 'select', lvOpts, true) +
-            fld('类型', '', D.name, 'ro') + fld('顶点数', '', it.pts.length, 'ro');
-          if (it.ptype !== 'area' && it.ptype !== 'fence') g += fld('宽度', 'width', it.width, 'num', 0.1);
-          if (it.ptype === 'belt') g += fld('起点高度', 'h', it.h, 'num', 0.5) + fld('终点高度', 'h2', it.h2, 'num', 0.5);
-          else if (it.ptype === 'pipe' || it.ptype === 'fence' || it.ptype === 'roadway') g += fld('高度', 'h', it.h, 'num', 0.1);
-          g += fld('显示标签', 'showLabel', it.showLabel, 'chk') +
-            fld('自定义线框色', 'color', it.color || '#22d3ee', 'color') +
-            '<div class="ms-f-row full" style="color:var(--ms-text2);font-size:11px">拖拽圆点移动顶点 · 拖拽虚线圆点插入顶点 · 双击顶点删除</div>';
-          html = sec('基础与几何', g, 'geo') + bindSec(it);
-        } else {
-          html = sec('基础与几何',
-            fld('名称', 'name', it.name || '', 'text', null, true) +
-            fld('所属层/水平', 'level', it.level || S.level, 'select', lvOpts, true) +
-            fld('类型', '', D ? D.name : it.type, 'ro') +
-            fld('朝向', 'rot', it.rot || 0, 'select', [[0, '0°'], [90, '90°'], [180, '180°'], [270, '270°']]) +
-            fld('X 坐标', 'x', it.x, 'num') + fld('Y 坐标', 'y', it.y, 'num') +
-            fld('宽 W', 'w', it.w, 'num') + fld('深 D', 'd', it.d, 'num') +
-            fld('高 H', 'h', it.h, 'num') + fld('显示标签', 'showLabel', it.showLabel, 'chk') +
+        html = sec('基本信息',
+          fld('类型', '', D ? D.name : it.type || it.ptype, 'display', null, true) +
+          fld('组件名称', 'name', it.name || '', 'text', null, true) +
+          fld('所属空间位置', '', componentLocation(it), 'display', null, true), 'basic') +
+          sec('位置与尺寸', componentGeometry(it), 'geo') +
+          sec('其他',
             fld('自定义线框色', 'color', it.color || (D && D.tint === 'green' ? '#34d399' : '#22d3ee'), 'color') +
-            '<div class="ms-f-row"><label>&nbsp;</label><button class="ms-btn" data-act="color-reset">恢复默认色</button></div>', 'geo') +
-            (D && (D.zone || it.zoneId) ? bindSec(it) : sec('区域与报警绑定', '<div class="ms-f-row full" style="color:var(--ms-text2)">点缀组件默认不参与风险研判，如需绑定请填写区域编码</div>' + fld('区域编码 zoneId', 'zoneId', it.zoneId || '', 'text', null, true), 'bind'));
-        }
+            '<div class="ms-f-row ms-color-reset"><button type="button" class="ms-btn" data-act="color-reset">恢复默认色</button></div>' +
+            fld('是否显示名称', 'showLabel', it.showLabel, 'chk', null, true), 'other') +
+          sec('负责人', fld('负责姓名', 'owner', it.owner || '') + fld('联系电话', 'phone', it.phone || '', 'tel'), 'owner');
       } else {
-        var c = cv(), clv = curLevel();
-        html = sec('当前层 / 水平管理',
-          fld('当前正在编辑', 'lv.switch', clv.id, 'select', lvOpts, true) +
-          fld('本层名称', 'lv.name', clv.name, 'text') +
-          fld('水平标高', 'lv.elev', clv.elev || '', 'text') +
-          '<div class="ms-f-row full" style="flex-direction:row;gap:6px"><button class="ms-btn primary" data-act="level-add" style="flex:1">＋ 新增井下水平</button>' +
-          (levels().length > 1 ? '<button class="ms-btn danger" data-act="level-del">删除本层</button>' : '') + '</div>', 'level') +
+        var c = cv();
+        var curSpaceId = activeSpace ? activeSpace.id : '';
+        var curSpaceName = activeSpace ? activeSpace.name : '全部空间';
+        var effectiveEntryId = resolvedEntrySpaceId();
+        var isEntry = curSpaceId === effectiveEntryId;
+        var entryNode = effectiveEntryId ? spacesById.get(effectiveEntryId) : null;
+        var entryName = entryNode ? entryNode.name : '全部空间';
+        html = sec('基本信息',
+          fld('当前空间名称', '', curSpaceName, 'display', null, true) +
+          '<div class="ms-f-row chk full"><input type="checkbox" data-f="sp.entry" data-t="chk" id="' + tabsId + '-field-sp-entry"' + (isEntry ? ' checked' : '') + (isEntry && !activeSpace ? ' disabled' : '') + '><label for="' + tabsId + '-field-sp-entry">将当前空间作为大屏展示入口</label></div>' +
+          '<div class="ms-f-row full ms-prop-note">' + (isEntry
+            ? (activeSpace ? '当前空间已作为 BI 大屏展示入口（支持下级下钻），取消勾选将恢复为「全部空间」。' : '当前空间已作为 BI 大屏展示入口（支持下级下钻），可在其他空间节点中切换。')
+            : '所有空间同时只能有一个大屏展示入口（当前：' + esc(entryName) + '），勾选后将在 BI 大屏上展示此空间并支持下级下钻。') + '</div>', 'basic') +
           sec('画布设置',
-          fld('标题', 'c.title', c.title, 'text', null, true) +
-          fld('网格列数', 'c.cols', c.cols, 'num', 1) + fld('网格行数', 'c.rows', c.rows, 'num', 1) +
-          fld('主题', 'c.theme', c.theme, 'select', [['sketch', '线稿浅色（参考图）'], ['dark', '暗黑大屏'], ['blueprint', '工程蓝图']]) +
+          fld('空间主题', 'c.theme', theme, 'select', [['sketch', '线稿浅色（参考图）'], ['dark', '暗黑大屏'], ['blueprint', '工程蓝图']]) +
           fld('吸附步长', 'c.snap', c.snap, 'select', [[1, '1 格'], [0.5, '0.5 格'], [0.25, '0.25 格'], [0, '关闭']]) +
           fld('显示组件标签', 'c.showLabels', c.showLabels, 'chk', null, true) +
           fld('显示背面透视虚线', 'c.showHidden', c.showHidden, 'chk', null, true) +
           fld('平时显示固有风险色', 'c.showBaseRisk', c.showBaseRisk, 'chk', null, true) +
+          '<div class="ms-f-row full"><label>画布视角旋转（' + (Math.round(S.yaw) % 360) + '°）</label><div style="display:flex;gap:6px;align-items:center"><input type="range" min="0" max="360" step="1" data-f="c.yaw" data-t="num" value="' + Math.round(S.yaw) + '" style="flex:1"><button class="ms-btn" data-act="rot-reset" style="height:24px;padding:0 8px">回正</button></div></div>' +
           '<div class="ms-f-row full"><label>报警发光强度</label><input type="range" min="0" max="3" step="0.5" data-f="c.glow" data-t="num" value="' + c.glow + '"></div>', 'canvas') +
-          sec('操作说明', '<div class="ms-kbd" style="grid-column:1/-1;padding:0">' +
-            '<b>水平切换</b><span>画布上方切换「地表层 / 各水平层」单独编辑与预览</span>' +
-            '<b>拖拽/点击</b><span>从左侧组件库放置到当前水平层</span>' +
-            '<b>折线工具</b><span>可绘制井下巷道/顺槽、道路、皮带、区域框</span>' +
-            '<b>空格+拖拽</b><span>平移画布（或右键/中键拖拽）</span>' +
-            '<b>滚轮</b><span>缩放</span>' +
-            '<b>R / Delete</b><span>旋转 90° / 删除</span>' +
-            '<b>Ctrl+Z / Y</b><span>撤销 / 重做</span></div>', 'help') +
-          '<div class="ms-empty">当前层 ' + curItems().length + ' 个组件（全矿共 ' + items().length + ' 个 · ' + zones().length + ' 个监测区域）</div>';
+          '<div class="ms-empty">当前空间共 ' + curItems().length + ' 个组件（' + zones(S.level).length + ' 个监测区域）</div>';
       }
       R.propTitle.textContent = title;
       R.props.innerHTML = html;
@@ -1254,6 +1978,14 @@
       if (tp === 'chk') v = t.checked;
       else if (tp === 'num') v = num(t.value, 0);
       else v = t.value;
+      if (f === 'sp.entry') {
+        if (!isChange) return;
+        var nextEntry = v ? (activeSpace ? activeSpace.id : '') : '';
+        setEntrySpace(nextEntry);
+        var nextName = nextEntry && spacesById.has(nextEntry) ? spacesById.get(nextEntry).name : '全部空间';
+        toast(v ? '已将「' + nextName + '」设为大屏展示入口' : '已恢复「全部空间」为大屏展示入口');
+        return;
+      }
       if (f.indexOf('lv.') === 0) {
         var lkey = f.slice(3), clv = curLevel();
         if (lkey === 'switch') { setLevel(v); return; }
@@ -1264,10 +1996,17 @@
       }
       if (f.indexOf('c.') === 0) {
         var key = f.slice(2), c = cv();
+        if (key === 'theme') { setTheme(v); return; }
+        if (key === 'yaw') {
+          applyYaw(num(v, 0), true);
+          var lbl = t.closest('.ms-f-row') && t.closest('.ms-f-row').querySelector('label');
+          if (lbl) lbl.textContent = '画布视角旋转（' + (Math.round(S.yaw) % 360) + '°）';
+          if (isChange) commit();
+          return;
+        }
         if (key === 'snap') v = num(v, 0);
         if (key === 'cols' || key === 'rows') v = clamp(Math.round(v), 10, 300);
         c[key] = v;
-        if (key === 'theme') applyTheme();
         if (key === 'title') R.title.textContent = v;
         if (key === 'cols' || key === 'rows') renderGrid();
         applyClasses(); renderOverlay();
@@ -1392,40 +2131,39 @@
       if (q('undo')) q('undo').disabled = S.hi <= 0;
       if (q('redo')) q('redo').disabled = S.hi >= S.hist.length - 1;
       ['rotate', 'dup', 'del'].forEach(function (a) { if (q(a)) q(a).disabled = !S.sel.length; });
+      ['import', 'demo', 'clear'].forEach(function (a) { if (q(a)) q(a).disabled = !!activeSpace; });
       if (q('sim')) q('sim').classList.toggle('on', S.simOpen);
-      var hint = '';
-      if (S.mode === 'edit') {
-        if (S.tool && S.tool.kind === 'path') hint = '绘制「' + SH.pathMap[S.tool.ptype].name + '」：单击加点，双击/Enter 完成，Esc 取消';
-        else if (S.tool) hint = '点击画布放置「' + SH.map[S.tool.type].name + '」，按住 Shift 连续放置，Esc 取消';
-        else hint = '拖拽组件到画布 · 空格/右键拖拽平移 · 滚轮缩放';
-      } else hint = '点击区域查看详情 · 拖拽平移 · 滚轮缩放';
-      R.hint.textContent = hint;
     }
     function applyTheme() {
-      var th = cv().theme || 'sketch';
-      root.classList.toggle('theme-sketch', th === 'sketch');
-      root.classList.toggle('theme-blueprint', th === 'blueprint');
+      cv().theme = theme;
+      root.classList.toggle('theme-sketch', theme === 'sketch');
+      root.classList.toggle('theme-blueprint', theme === 'blueprint');
       R.title.textContent = cv().title || DEFAULT_CANVAS.title;
+    }
+    function setTheme(next, silent) {
+      if (themes.indexOf(next) < 0 || next === theme) return;
+      theme = next;
+      applyTheme();
+      renderOverlay();
+      var select = R.props.querySelector('[data-f="c.theme"]');
+      if (select) select.value = theme;
+      if (!silent) emit('onThemeChange', theme);
     }
     function setMode(m) {
       m = m === 'preview' ? 'preview' : 'edit';
       if (readonly) m = 'preview';
       var changed = S.mode !== m;
       S.mode = m;
+      S.nav = m === 'preview' ? 'pan' : 'select';
       root.classList.toggle('mode-edit', m === 'edit');
       root.classList.toggle('mode-preview', m === 'preview');
       setTool(null);
       if (m === 'preview') closeDrawer();
       requestAnimationFrame(function () {
-        applyClasses(); renderOverlay(); renderLevels(); renderProps(); renderHud(); renderSim(); updateToolbar();
+        applyClasses(); renderOverlay(); renderLevels(); renderProps(); renderHud(); renderSim(); updateNavUI(); updateToolbar();
         if (changed) fit(true);
       });
       if (changed) emit('onModeChange', m);
-    }
-    function renderLegend() {
-      R.legend.innerHTML = '<b>风险等级图例</b>' + [1, 2, 3, 4].map(function (l) {
-        return '<span><i style="background:' + RISK[l].color + 'b8"></i>' + RISK[l].name + '</span>';
-      }).join('');
     }
 
     /* ---------------- 导入导出弹窗 ---------------- */
@@ -1454,8 +2192,20 @@
       ta.focus();
     }
 
+    function syncFullscreen() {
+      var active = document.fullscreenElement === root || root.classList.contains('is-viewport-fullscreen');
+      var text = active ? '退出全屏' : '全屏';
+      if (R.fullscreen.textContent === text) return;
+      R.fullscreen.textContent = text;
+      fit(false);
+    }
+    function setViewportFullscreen(active) {
+      root.classList.toggle('is-viewport-fullscreen', active);
+      syncFullscreen();
+    }
     function onAct(act, btn) {
       switch (act) {
+        case 'close-editor': emit('onClose'); break;
         case 'mode-edit': setMode('edit'); break;
         case 'mode-preview': setMode('preview'); break;
         case 'undo': undo(); break;
@@ -1464,17 +2214,23 @@
         case 'dup': dupSel(); break;
         case 'del': delSel(); break;
         case 'fit': fit(true); break;
+        case 'nav-select': setNavMode('select'); break;
+        case 'nav-pan': setNavMode('pan'); break;
+        case 'nav-rotate': setNavMode('rotate'); break;
+        case 'rot-ccw': rotateView(-45, true, true); break;
+        case 'rot-cw': rotateView(45, true, true); break;
+        case 'rot-reset': setRotation(0, true, true); break;
         case 'zoom-in': { var s = stageSize(); zoomAt(1.25, s.w / 2, s.h / 2); break; }
         case 'zoom-out': { var s2 = stageSize(); zoomAt(0.8, s2.w / 2, s2.h / 2); break; }
-        case 'theme': {
-          var order = ['sketch', 'dark', 'blueprint'];
-          cv().theme = order[(order.indexOf(cv().theme) + 1) % order.length];
-          applyTheme(); renderOverlay(); renderProps(); commit();
-          break;
-        }
+        case 'theme': setTheme(themes[(themes.indexOf(theme) + 1) % themes.length]); break;
         case 'fullscreen':
-          if (document.fullscreenElement) document.exitFullscreen();
-          else if (root.requestFullscreen) root.requestFullscreen();
+          if (root.classList.contains('is-viewport-fullscreen')) {
+            setViewportFullscreen(false);
+          } else if (document.fullscreenElement === root) {
+            document.exitFullscreen().catch(function () { toast('无法退出全屏'); });
+          } else if (root.requestFullscreen) {
+            root.requestFullscreen().catch(function () { setViewportFullscreen(true); });
+          } else setViewportFullscreen(true);
           break;
         case 'export':
           navigator.clipboard && navigator.clipboard.writeText(JSON.stringify(getLayout(), null, 2)).catch(function () {});
@@ -1543,9 +2299,17 @@
 
     /* ---------------- 事件绑定 ---------------- */
     var L = [];
+    var drillPress = null;
     function on(t, ev, fn, o) { t.addEventListener(ev, fn, o); L.push([t, ev, fn, o]); }
 
     on(root, 'click', function (e) {
+      var space = e.target.closest('[data-space]');
+      if (space) {
+        if (canvasDrill && e.detail && drillPress && R.spaceLinks.contains(space)
+          && Math.hypot(e.clientX - drillPress[0], e.clientY - drillPress[1]) > 5) return;
+        openSpace(space.getAttribute('data-space'));
+        return;
+      }
       var lvb = e.target.closest('[data-lv]');
       if (lvb && root.contains(lvb)) { setLevel(lvb.getAttribute('data-lv')); return; }
       var b = e.target.closest('[data-act]');
@@ -1575,8 +2339,29 @@
         else setTool(tp ? { kind: 'shape', type: tp } : { kind: 'path', ptype: pt });
       }
     });
+    on(R.spaceLinks, 'keydown', function (e) {
+      var link = e.target.closest('[data-space]');
+      if (!link || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openSpace(link.getAttribute('data-space'));
+      R.stage.focus({ preventScroll: true });
+    });
     on(R.props, 'input', function (e) { onPropInput(e, false); });
     on(R.props, 'change', function (e) { onPropInput(e, true); });
+    on(R.componentsTab, 'click', function () { showLibraryTab(false); });
+    on(R.spacesTab, 'click', function () { showLibraryTab(true); });
+    on(R.libraryTabs, 'keydown', function (e) {
+      var showSpaces;
+      if (e.key === 'Home') showSpaces = false;
+      else if (e.key === 'End') showSpaces = true;
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') showSpaces = e.target === R.componentsTab;
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+      showLibraryTab(showSpaces);
+      (showSpaces ? R.spacesTab : R.componentsTab).focus();
+    });
     on(R.search, 'input', function () {
       var q = R.search.value.trim().toLowerCase();
       R.lib.querySelectorAll('.ms-lib-item').forEach(function (n) {
@@ -1585,13 +2370,13 @@
       R.lib.querySelectorAll('.ms-cat').forEach(function (c) { if (q) c.classList.remove('closed'); });
     });
     on(R.lib, 'dragstart', function (e) {
-      var li = e.target.closest('.ms-lib-item[data-type]');
-      if (!li) { e.preventDefault(); return; }
-      S.dragType = { type: li.getAttribute('data-type') };
-      e.dataTransfer.setData('text/plain', S.dragType.type);
+      var li = e.target.closest('.ms-lib-item');
+      if (S.mode !== 'edit' || !li) { e.preventDefault(); return; }
+      S.dragType = { type: li.getAttribute('data-type'), ptype: li.getAttribute('data-ptype') };
+      e.dataTransfer.setData('text/plain', S.dragType.type || S.dragType.ptype);
       e.dataTransfer.effectAllowed = 'copy';
     });
-    on(R.lib, 'dragend', function () { S.dragType = null; renderEdit(); });
+    on(R.lib, 'dragend', function () { S.dragType = null; S.cursor = null; renderEdit(); });
     on(R.stage, 'dragover', function (e) {
       if (!S.dragType) return;
       e.preventDefault();
@@ -1600,16 +2385,63 @@
     });
     on(R.stage, 'dragleave', function () { S.cursor = null; renderEdit(); });
     on(R.stage, 'drop', function (e) {
-      if (!S.dragType) return;
+      if (S.mode !== 'edit' || !S.dragType) return;
       e.preventDefault();
-      var w = toWorld(e), t = S.dragType.type;
+      var w = toWorld(e), t = S.dragType;
       S.dragType = null;
-      addShape(t, w[0], w[1]);
+      S.cursor = null;
+      if (t.ptype) {
+        setTool({ kind: 'path', ptype: t.ptype });
+        S.draft.push([snap(w[0]), snap(w[1])]);
+        renderEdit();
+        R.stage.focus({ preventScroll: true });
+      } else {
+        setTool(null);
+        addShape(t.type, w[0], w[1]);
+      }
     });
-    on(R.svg, 'pointerdown', onDown);
-    on(R.svg, 'pointermove', onMove);
-    on(R.svg, 'pointerup', onUp);
-    on(R.svg, 'pointercancel', onUp);
+    if (!canvasDrill) {
+      on(R.svg, 'pointerdown', onDown);
+      on(R.svg, 'pointermove', onMove);
+      on(R.svg, 'pointerup', onUp);
+      on(R.svg, 'pointercancel', onUp);
+    } else {
+      on(R.svg, 'pointerdown', function (e) { drillPress = [e.clientX, e.clientY]; });
+    }
+    // 指南针按钮：点击回正 0°，按住左右拖拽可自由 360° 旋转画布
+    var cpOp = null;
+    if (R.compass) {
+      on(R.compass, 'pointerdown', function (e) {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        R.compass.setPointerCapture(e.pointerId);
+        if (S.rotAnim) { cancelAnimationFrame(S.rotAnim); S.rotAnim = 0; }
+        var vc = viewCenter();
+        cpOp = { sx: e.clientX, yaw0: S.yaw, moved: false, pivot: { scx: vc[0], scy: vc[1], world: iso.unproj((vc[0] - S.tx) / S.k, (vc[1] - S.ty) / S.k, S.cam) } };
+        R.stage.classList.add('rotating');
+      });
+      on(R.compass, 'pointermove', function (e) {
+        if (!cpOp) return;
+        var dx = e.clientX - cpOp.sx;
+        if (Math.abs(dx) > 3) cpOp.moved = true;
+        if (cpOp.moved) scheduleYaw(cpOp.yaw0 + dx * 0.65, cpOp.pivot);
+      });
+      var endCompass = function (e) {
+        if (!cpOp) return;
+        var c = cpOp;
+        cpOp = null;
+        R.stage.classList.remove('rotating');
+        try { R.compass.releasePointerCapture(e.pointerId); } catch (er) { /* noop */ }
+        if (!c.moved) { setRotation(0, true, true); }
+        else {
+          if (S.pendingYaw != null) { applyYaw(S.pendingYaw, S.pendingPivot); S.pendingYaw = null; }
+          if (S.mode === 'edit') { if (!S.sel.length) renderProps(); commit(); }
+        }
+      };
+      on(R.compass, 'pointerup', endCompass);
+      on(R.compass, 'pointercancel', endCompass);
+    }
     on(R.svg, 'wheel', onWheel, { passive: false });
     on(R.svg, 'contextmenu', function (e) { e.preventDefault(); });
     on(R.svg, 'dblclick', function (e) { if (S.mode === 'edit' && S.tool && S.tool.kind === 'path') finishDraft(); });
@@ -1617,6 +2449,13 @@
     on(root, 'mouseleave', function () { S.hover = false; S.cursor = null; if (S.tool) renderEdit(); });
     on(window, 'keydown', onKey);
     on(window, 'keyup', onKeyUp);
+    on(document, 'fullscreenchange', syncFullscreen);
+    on(window, 'keydown', function (e) {
+      if (e.key === 'Escape' && root.classList.contains('is-viewport-fullscreen')) {
+        e.stopImmediatePropagation();
+        setViewportFullscreen(false);
+      }
+    }, true);
     var ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(function () {
       scheduleOverlay();
       if (S.canvasOnly) fit(false);
@@ -1631,10 +2470,14 @@
     function getLayout() { return clone(S.layout); }
     function setLayout(l) {
       S.layout = normalizeLayout(l);
+      S.yaw = (((num(cv().yaw, 0) % 360) + 360) % 360);
+      S.cam = iso.makeCam(S.yaw);
       if (!levels().some(function (lv) { return lv.id === S.level; })) S.level = levels()[0].id;
       S.sel = [];
       S.cache = {};
-      applyTheme(); renderGrid(); renderScene(); renderProps(); renderHud(); renderSim();
+      spaceTileCache = null;
+      applyTheme(); renderGrid(); renderScene(); renderProps(); renderHud(); renderSim(); updateNavUI();
+      if (S.canvasOnly) fit(false);
       requestAnimationFrame(function () { fit(false); });
     }
     function setAlarms(list) { S.alarms = (list || []).map(normAlarm); refreshStatus(); renderSim(); }
@@ -1680,6 +2523,8 @@
     function destroy() {
       L.forEach(function (x) { x[0].removeEventListener(x[1], x[2], x[3]); });
       if (ro) ro.disconnect();
+      if (S.rotAnim) cancelAnimationFrame(S.rotAnim);
+      if (S.rafRot) cancelAnimationFrame(S.rafRot);
       S.timers.forEach(clearInterval);
       root.remove();
     }
@@ -1687,7 +2532,7 @@
     /* ---------------- 初始化 ---------------- */
     if (readonly) root.classList.add('readonly');
     buildLibrary();
-    renderLegend();
+    renderSpaceNavigation();
     applyTheme();
     renderGrid();
     root.classList.add(S.mode === 'edit' ? 'mode-edit' : 'mode-preview');
@@ -1695,6 +2540,7 @@
     commit(true);
     renderProps();
     renderHud();
+    updateNavUI();
     updateToolbar();
     requestAnimationFrame(function () { fit(false); });
 
@@ -1712,10 +2558,23 @@
       setLevel: function (id) { setLevel(id); },
       getLevel: function () { return S.level; },
       getLevels: function () { return clone(levels()); },
+      projectSurfaceLayout: projectSurfaceLayout,
+      setSpaceTree: setSpaceTree,
+      setEntrySpace: setEntrySpace,
+      getEntrySpace: resolvedEntrySpaceId,
+      reloadSpaceLayout: function () {
+        if (!spaceReady) return false;
+        openSpace(activeSpace ? activeSpace.id : '', true);
+        return true;
+      },
+      setRotation: function (deg, animate) { setRotation(deg, animate !== false); },
+      rotateView: rotateView,
+      getRotation: function () { return S.yaw; },
+      setNavMode: setNavMode,
       focusZone: focusZone,
       getZoneStatus: getZoneStatus,
       fit: function () { fit(true); },
-      setTheme: function (t) { cv().theme = t; applyTheme(); },
+      setTheme: setTheme,
       undo: undo,
       redo: redo,
       destroy: destroy

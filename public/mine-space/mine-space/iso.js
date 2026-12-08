@@ -10,14 +10,27 @@
   var CX = 0.8660254; // cos30
   var SY = 0.5; // sin30
   var ZK = 0.82; // 高度压缩系数
-  var VIEW = [1, 1, (2 * SY) / ZK]; // 指向观察者的视线向量（用于背面判断）
+  var VZ = (2 * SY) / ZK;
 
-  function proj(x, y, z) {
-    return [(x - y) * CX * T, (x + y) * SY * T - (z || 0) * ZK * T];
+  function makeCam(yawDeg) {
+    var yaw = (((yawDeg || 0) % 360) + 360) % 360;
+    var rad = (yaw * Math.PI) / 180;
+    var cos = Math.cos(rad), sin = Math.sin(rad);
+    return { yaw: yaw, rad: rad, cos: cos, sin: sin, vx: cos + sin, vy: cos - sin, vz: VZ };
   }
-  function unproj(sx, sy) {
+  var DEFAULT_CAM = makeCam(0);
+
+  function proj(x, y, z, cam) {
+    cam = cam || DEFAULT_CAM;
+    var u = x * cam.cos - y * cam.sin;
+    var v = x * cam.sin + y * cam.cos;
+    return [(u - v) * CX * T, (u + v) * SY * T - (z || 0) * ZK * T];
+  }
+  function unproj(sx, sy, cam) {
+    cam = cam || DEFAULT_CAM;
     var a = sx / (CX * T), b = sy / (SY * T);
-    return [(a + b) / 2, (b - a) / 2];
+    var u = (a + b) / 2, v = (b - a) / 2;
+    return [u * cam.cos + v * cam.sin, -u * cam.sin + v * cam.cos];
   }
 
   function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
@@ -201,13 +214,15 @@
   /* ---------------- 渲染：Builder → SVG 字符串 ---------------- */
   function renderShape(build, p, st) {
     st = st || {};
+    var cam = st.cam || DEFAULT_CAM;
+    var VIEW = [cam.vx, cam.vy, cam.vz];
     var b = new Builder();
     build(b, p);
     var X = makeXf(p);
     var bb = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 };
 
     function P(w) {
-      var s = proj(w[0], w[1], w[2]);
+      var s = proj(w[0], w[1], w[2], cam);
       if (s[0] < bb.x0) bb.x0 = s[0];
       if (s[0] > bb.x1) bb.x1 = s[0];
       if (s[1] < bb.y0) bb.y0 = s[1];
@@ -257,10 +272,12 @@
           else wf.forEach(P);
           return;
         }
-        var cls = n[2] > 0.55 ? 't' : n[1] >= n[0] ? 'l' : 'r';
+        var nu = n[0] * cam.cos - n[1] * cam.sin;
+        var nv = n[0] * cam.sin + n[1] * cam.cos;
+        var cls = n[2] > 0.55 ? 't' : nv >= nu ? 'l' : 'r';
         faces.push({ d: path(wf, true), cls: cls });
       });
-      return { idx: idx, depth: c[0] + c[1] + c[2] * 0.3, faces: faces, o: s.o };
+      return { idx: idx, depth: c[0] * cam.vx + c[1] * cam.vy + c[2] * 0.3, faces: faces, o: s.o };
     });
     if (hiddenD) out += '<path class="ms-h" d="' + hiddenD + '"/>';
 
@@ -294,6 +311,7 @@
 
   MS.iso = {
     T: T, CX: CX, SY: SY, ZK: ZK,
+    makeCam: makeCam, DEFAULT_CAM: DEFAULT_CAM,
     proj: proj, unproj: unproj,
     Builder: Builder,
     makeXf: makeXf,

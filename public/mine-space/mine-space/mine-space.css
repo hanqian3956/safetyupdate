@@ -36,6 +36,7 @@
   box-sizing: border-box;
 }
 .ms-root *, .ms-root *::before, .ms-root *::after { box-sizing: border-box; }
+.ms-root.is-viewport-fullscreen { position: fixed; inset: 0; z-index: 20; min-height: 0; }
 .ms-root.theme-blueprint {
   --ms-bg: #0d3a6e;
   --ms-bg2: #0f4380;
@@ -90,7 +91,7 @@
 .ms-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 .ms-seg { display: inline-flex; border: 1px solid var(--ms-border); border-radius: 4px; overflow: hidden; }
 .ms-seg .ms-btn { border: 0; border-radius: 0; }
-.ms-hint { color: var(--ms-text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ms-toolbar-actions { flex: none; display: inline-flex; align-items: center; gap: 6px; }
 
 /* ---------------- 主体三栏 ---------------- */
 .ms-body { flex: 1; display: flex; min-height: 0; position: relative; }
@@ -109,6 +110,37 @@
 .ms-root.mode-preview .ms-edit-only { display: none !important; }
 .ms-root.mode-edit .ms-preview-only { display: none !important; }
 .ms-panel-h { flex: none; padding: 10px 12px; font-weight: 600; border-bottom: 1px solid var(--ms-border); display: flex; align-items: center; justify-content: space-between; }
+.ms-library-tabs { display: flex; padding: 0 10px; gap: 4px; border-bottom: 1px solid var(--ms-border); }
+.ms-library-tabs button { padding: 9px 10px 7px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ms-text2); font: inherit; cursor: pointer; }
+.ms-library-tabs button[aria-selected="true"] { border-bottom-color: var(--ms-accent); color: var(--ms-accent); font-weight: 600; }
+.ms-library-tabs button:focus-visible { outline: 1px solid var(--ms-accent); outline-offset: -2px; }
+.ms-library-pane { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.ms-left [hidden] { display: none; }
+.ms-space-names { margin: 8px 10px; padding: 0; list-style: none; }
+.ms-space-names .ms-space-names { margin: 0 0 0 6px; padding-left: 12px; border-left: 1px solid var(--ms-border); }
+.ms-space-names li > button, .ms-left [data-ref="spacesPane"] > button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px; text-align: left; }
+.ms-left [data-ref="spacesPane"] > button { width: calc(100% - 20px); margin: 8px 10px 0; }
+.ms-space-entry-tag { flex: none; padding: 1px 5px; border: 1px solid color-mix(in srgb, var(--ms-accent) 45%, transparent); border-radius: 3px; background: color-mix(in srgb, var(--ms-accent) 14%, transparent); color: var(--ms-accent); font-size: 10px; font-style: normal; line-height: 1.4; white-space: nowrap; }
+.ms-left [data-space], .ms-space-path button { padding: 5px 7px; border: 0; border-radius: 4px; background: transparent; color: var(--ms-text); font: inherit; overflow-wrap: anywhere; cursor: pointer; }
+.ms-left [data-space]:hover, .ms-space-path button:hover, .ms-left [data-space][aria-current], .ms-space-path button[aria-current] { color: var(--ms-accent); background: color-mix(in srgb, var(--ms-accent) 12%, transparent); }
+.ms-space-empty { margin: 14px; color: var(--ms-text2); }
+.ms-space-path:not([hidden]) { position: absolute; z-index: 6; bottom: 12px; left: 12px; max-width: calc(100% - 110px); display: flex; flex-wrap: wrap; align-items: center; gap: 3px; padding: 3px 5px; border: 1px solid var(--ms-border); border-radius: 5px; background: var(--ms-panel); }
+.ms-space-sample { margin-inline: 5px; color: var(--ms-text2); font-size: 10px; }
+.ms-space-tile:not([data-space]) { pointer-events: none; }
+.ms-stage .ms-svg .ms-space-tile[data-space], .ms-stage .ms-svg .ms-space-tile[data-space] * { cursor: pointer !important; }
+.ms-space-tile > polygon { fill: color-mix(in srgb, var(--ms-accent) 14%, var(--ms-panel)); stroke: var(--ms-accent); stroke-opacity: .65; vector-effect: non-scaling-stroke; }
+.ms-space-tile.has-model > polygon { fill: transparent; stroke: transparent; }
+.ms-space-tile[data-space]:hover > polygon, .ms-space-tile[data-space]:focus-visible > polygon { stroke: var(--ms-accent); stroke-opacity: 1; }
+.ms-space-tag rect { fill: var(--ms-panel); stroke: color-mix(in srgb, var(--ms-text2) 57%, transparent); }
+.ms-space-tag path { stroke: var(--ms-text2); stroke-opacity: .68; }
+.ms-space-tile[data-space]:is(:hover, :focus-visible) .ms-space-tag rect { stroke: var(--ms-accent); stroke-width: 1.5; }
+.ms-space-tag text { fill: var(--ms-text); font-size: 12px; font-weight: 650; }
+.ms-space-children-only .ms-stage .ms-levels,
+.ms-space-children-only .ms-stage .ms-hud,
+.ms-space-children-only .ms-stage .ms-drawer,
+.ms-space-children-only .ms-stage .ms-sim { display: none !important; }
+.ms-space-model { pointer-events: none; --c: var(--ms-accent); }
+.ms-space-canvas-empty:not([hidden]) { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ms-text2); pointer-events: none; }
 .ms-scroll { flex: 1; overflow: auto; min-height: 0; }
 .ms-scroll::-webkit-scrollbar { width: 6px; }
 .ms-scroll::-webkit-scrollbar-thumb { background: var(--ms-border); border-radius: 3px; }
@@ -153,12 +185,17 @@
 /* ---------------- 画布 ---------------- */
 .ms-stage { flex: 1; position: relative; min-width: 0; overflow: hidden; background: radial-gradient(ellipse at 50% 40%, var(--ms-bg2), var(--ms-bg) 75%); }
 .ms-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-.ms-stage.pan, .ms-stage.pan * { cursor: grab !important; }
+.ms-stage.pan .ms-svg, .ms-stage.pan .ms-svg * { cursor: grab !important; }
 .ms-stage.panning, .ms-stage.panning * { cursor: grabbing !important; }
-.ms-stage.drawing, .ms-stage.drawing * { cursor: crosshair !important; }
+.ms-stage.rot .ms-svg, .ms-stage.rot .ms-svg * { cursor: ew-resize !important; }
+.ms-stage.rotating, .ms-stage.rotating * { cursor: grabbing !important; }
+.ms-stage.drawing .ms-svg, .ms-stage.drawing .ms-svg * { cursor: crosshair !important; }
 
 .ms-grid { stroke: var(--ms-grid); stroke-width: 1; fill: none; vector-effect: non-scaling-stroke; }
 .ms-grid.major { stroke: var(--ms-grid2); }
+.ms-grid-repeat-minor, .ms-grid-repeat-major { fill: none; stroke-width: var(--ms-grid-repeat-width, .05); }
+.ms-grid-repeat-minor { stroke: var(--ms-grid); }
+.ms-grid-repeat-major { stroke: var(--ms-grid2); }
 .ms-ground { fill: var(--ms-safe); fill-opacity: 0.02; stroke: var(--ms-grid2); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
 .ms-axis-t { fill: var(--ms-text2); font-size: 10px; opacity: 0.6; }
 
@@ -236,7 +273,7 @@
 .ms-label line { stroke: var(--lc, var(--ms-safe)); stroke-opacity: 0.6; stroke-dasharray: 2 2; }
 .ms-badge circle { fill: var(--rc); }
 .ms-badge text { fill: #fff; font-size: 10px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
-.ms-root.no-labels .ms-label.normal { display: none; }
+.ms-root.no-labels :is(.ms-label, .ms-space-tag) { display: none; }
 .ms-sel-box { fill: none; stroke: var(--ms-accent); stroke-dasharray: 4 3; stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
 .ms-marquee { fill: rgba(34, 211, 238, 0.08); stroke: var(--ms-accent); stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
 .ms-handle { fill: var(--ms-bg); stroke: var(--ms-accent); stroke-width: 1.5; cursor: pointer; vector-effect: non-scaling-stroke; }
@@ -248,12 +285,16 @@
 .ms-ghost-fp { fill: var(--ms-accent); fill-opacity: 0.1; stroke: var(--ms-accent); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; pointer-events: none; }
 
 /* 画布角标控件 */
-.ms-zoombar { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 4px; z-index: 2; }
-.ms-zoombar .ms-btn { width: 30px; padding: 0; justify-content: center; background: var(--ms-panel); }
+.ms-zoombar { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 8px; z-index: 5; }
+.ms-zbar-grp { display: flex; flex-direction: column; gap: 3px; padding: 3px; background: var(--ms-panel); border: 1px solid var(--ms-border); border-radius: 6px; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.12); backdrop-filter: blur(6px); }
+.ms-zoombar .ms-btn { width: 32px; height: 28px; padding: 0; justify-content: center; border-color: transparent; background: transparent; }
+.ms-zoombar .ms-btn:hover { border-color: var(--ms-accent); }
+.ms-zoombar .ms-btn.on { background: var(--ms-accent); border-color: var(--ms-accent); color: #04121f; }
+.theme-sketch .ms-zoombar .ms-btn.on { color: #ffffff; }
+.ms-compass { flex-direction: column; height: 44px !important; gap: 5px !important; padding: 3px 0 !important; cursor: ew-resize !important; touch-action: none; }
+.ms-compass i { width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-bottom: 9px solid var(--ms-accent); display: block; margin: 2px 0; transition: transform 0.08s linear; }
+.ms-compass span { font-size: 9px; line-height: 1; font-family: Menlo, Consolas, monospace; color: var(--ms-text2); }
 .ms-coord { position: absolute; left: 12px; bottom: 10px; color: var(--ms-text2); font-size: 11px; z-index: 2; pointer-events: none; font-family: Menlo, Consolas, monospace; }
-.ms-legend { position: absolute; left: 12px; bottom: 30px; display: flex; gap: 10px; padding: 6px 10px; background: var(--ms-panel); border: 1px solid var(--ms-border); border-radius: 4px; z-index: 2; font-size: 11px; }
-.ms-legend span { display: inline-flex; align-items: center; gap: 4px; }
-.ms-legend i { width: 10px; height: 10px; border: 1.5px solid; border-radius: 2px; }
 
 /* ---------------- 属性面板 ---------------- */
 .ms-sec { border-bottom: 1px solid var(--ms-border); }
@@ -263,14 +304,16 @@
 .ms-f-row { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .ms-f-row.full { grid-column: 1 / -1; }
 .ms-f-row label { color: var(--ms-text2); font-size: 11px; }
+.ms-prop-value { display: block; min-height: 28px; padding: 4px 7px; border: 1px solid var(--ms-border); border-radius: 4px; background: var(--ms-panel2); color: var(--ms-text); overflow-wrap: anywhere; }
+.ms-f-row.ms-color-reset { align-self: end; }
+.ms-color-reset .ms-btn { justify-content: center; }
+.ms-prop-note { color: var(--ms-text2); font-size: 11px; }
 .ms-f-row.chk { flex-direction: row; align-items: center; gap: 6px; }
 .ms-f-row.chk input { accent-color: var(--ms-accent); }
 .ms-risk-pick { display: flex; gap: 4px; }
 .ms-risk-pick button { flex: 1; height: 26px; border: 1px solid var(--ms-border); background: transparent; color: var(--ms-text2); border-radius: 3px; cursor: pointer; font: inherit; font-size: 11px; padding: 0; }
 .ms-risk-pick button.on { color: #fff; border-color: currentColor; }
 .ms-empty { padding: 30px 16px; text-align: center; color: var(--ms-text2); line-height: 1.9; }
-.ms-kbd { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; padding: 10px 12px; color: var(--ms-text2); font-size: 11px; }
-.ms-kbd b { color: var(--ms-text); font-weight: 500; font-family: Menlo, Consolas, monospace; }
 
 /* ---------------- 预览 HUD ---------------- */
 .ms-hud { position: absolute; top: 12px; left: 12px; width: 300px; display: flex; flex-direction: column; gap: 10px; z-index: 4; pointer-events: none; max-height: calc(100% - 80px); }
@@ -398,12 +441,6 @@
 .ms-callout circle { fill: var(--rc); stroke: #ffffff; stroke-width: 2; }
 .ms-callout path { fill: #ffffff; }
 
-/* 图例卡片（右上角） */
-.ms-legend { left: auto; right: 12px; top: 12px; bottom: auto; flex-direction: column; gap: 7px; padding: 10px 14px; min-width: 148px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12); }
-.ms-legend b { font-size: 13px; }
-.ms-legend span { gap: 12px; font-size: 12px; }
-.ms-legend i { width: 30px; height: 14px; border-radius: 3px; border: 0; }
-
 /* 面板在浅色主题下 */
 .theme-sketch .ms-input, .theme-sketch .ms-select, .theme-sketch .ms-textarea { background: #ffffff; }
 .theme-sketch .ms-select option { background: #ffffff; }
@@ -413,7 +450,7 @@
 .theme-sketch .ms-lib-item.on { background: rgba(37, 99, 235, 0.1); }
 .theme-sketch .ms-stat { background: #ffffff; }
 .theme-sketch .ms-handle { fill: #ffffff; }
-.theme-sketch .ms-card, .theme-sketch .ms-legend { box-shadow: 0 4px 16px rgba(15, 23, 42, 0.1); }
+.theme-sketch .ms-card { box-shadow: 0 4px 16px rgba(15, 23, 42, 0.1); }
 .theme-sketch .ms-alarm:hover { background: rgba(15, 23, 42, 0.04); }
 
 /* =====================================================================
@@ -513,3 +550,63 @@
 }
 .ms-item .ms-l.roadway-rib { stroke-width: 1.05; stroke-opacity: 0.85; }
 .ms-item .ms-l.roadway-flow { stroke-dasharray: 5 4; stroke-width: 1.1; }
+
+/* =====================================================================
+ *  区域层级组件（煤田 / 井田 / 水平 / 采区 / 区段 / 工作面）
+ * ===================================================================== */
+.ms-item.is-region .ms-fl.zonefill { fill-opacity: 0.08; stroke-opacity: 0.85; stroke-width: 1.4; }
+.theme-sketch .ms-item.is-region .ms-fl.zonefill { fill: #3b82f6; fill-opacity: 0.06; stroke: #4b6584; stroke-opacity: 0.72; stroke-dasharray: none; stroke-width: 1.3; }
+.theme-sketch .ms-item.is-region[class*="risk-"] .ms-fl.zonefill { fill: var(--c); fill-opacity: 0.22; stroke: var(--c); stroke-opacity: 0.92; stroke-width: 1.6; }
+.ms-item.is-region .ms-f.region-slab { fill-opacity: 0.16; }
+.theme-sketch .ms-item.is-region .ms-f.region-slab.t { fill: color-mix(in srgb, var(--c) var(--mxf), #f4f8fc); fill-opacity: 0.92; }
+.theme-sketch .ms-item.is-region .ms-f.region-slab.l { fill: color-mix(in srgb, var(--c) var(--mxf), #dde7f2); fill-opacity: 0.95; }
+.theme-sketch .ms-item.is-region .ms-f.region-slab.r { fill: color-mix(in srgb, var(--c) var(--mxf), #cbd8e8); fill-opacity: 0.95; }
+
+/* Neutral strata and colored circulation keep the mine sections distinct from risk overlays. */
+.ms-root {
+  --ms-section-ground: #253449;
+  --ms-section-rock: #172437;
+  --ms-section-line: #9bacbf;
+  --ms-section-panel: #536579;
+  --ms-section-coal: #344150;
+  --ms-section-air: #62bec1;
+  --ms-section-machine: #d6a55d;
+}
+.theme-sketch {
+  --ms-section-ground: #e4dfd4;
+  --ms-section-rock: #a69b8a;
+  --ms-section-line: #55636a;
+  --ms-section-panel: #c0baaa;
+  --ms-section-coal: #59616b;
+  --ms-section-air: #327e82;
+  --ms-section-machine: #ab7028;
+}
+.theme-blueprint {
+  --ms-section-ground: #285281;
+  --ms-section-rock: #1e426a;
+  --ms-section-line: #b2c9e2;
+  --ms-section-panel: #446a91;
+}
+.ms-item .ms-fl.section-ground { fill: var(--ms-section-ground); stroke: var(--ms-section-line); fill-opacity: 1; stroke-opacity: .7; }
+.ms-item.is-region[class*="risk-"] .ms-fl.section-ground { fill: color-mix(in srgb, var(--c) 26%, var(--ms-section-ground)); stroke: var(--c); stroke-opacity: 1; stroke-width: 1.6; }
+.ms-item .ms-fl.section-route { fill: var(--ms-section-panel); stroke: none; fill-opacity: .7; }
+.ms-item .ms-fl.section-route.haul { fill: var(--ms-section-coal); }
+.ms-item .ms-fl.section-route.vent { fill: var(--ms-section-air); fill-opacity: .23; }
+.ms-item .ms-fl.section-bay, .ms-item .ms-fl.section-panel, .ms-item .ms-fl.section-goaf { fill: var(--ms-section-panel); stroke: var(--ms-section-line); fill-opacity: .46; stroke-opacity: .55; }
+.ms-item .ms-fl.section-goaf { fill: var(--ms-section-coal); fill-opacity: .32; stroke-dasharray: 3 2; }
+.ms-item .ms-f.section-rock:not(.t) { fill: var(--ms-section-rock); fill-opacity: .95; stroke: var(--ms-section-line); stroke-opacity: .62; }
+.ms-item .ms-f.section-rock.t { fill: none; stroke: var(--ms-section-line); stroke-opacity: .65; }
+.ms-item .ms-f.section-coal { fill: var(--ms-section-coal); fill-opacity: .9; stroke: var(--ms-section-line); }
+.ms-item .ms-f.section-coal.t { fill: color-mix(in srgb, var(--ms-section-coal) 78%, var(--ms-section-line)); }
+.ms-item .ms-f.section-coal.l { fill: var(--ms-section-coal); }
+.ms-item .ms-f.section-coal.r { fill: color-mix(in srgb, var(--ms-section-coal) 76%, black); }
+.ms-item .ms-f.section-infra { fill: var(--ms-section-panel); fill-opacity: .95; stroke: var(--ms-section-line); }
+.ms-item .ms-f.section-infra.t { fill: color-mix(in srgb, var(--ms-section-panel) 66%, var(--ms-section-line)); }
+.ms-item .ms-f.section-infra:is(.l, .r) { fill: var(--ms-section-panel); }
+.ms-item .ms-f.section-machine { fill: var(--ms-section-machine); fill-opacity: .95; stroke: var(--ms-section-coal); }
+.ms-item .ms-f.section-machine.t { fill: color-mix(in srgb, var(--ms-section-machine) 74%, white); }
+.ms-item .ms-f.section-machine:is(.l, .r) { fill: var(--ms-section-machine); }
+.ms-item .ms-l.section-air { stroke: var(--ms-section-air); stroke-opacity: 1; }
+.ms-item .ms-l.section-rail, .ms-item .ms-l.section-sleeper { stroke: #e0e4e6; stroke-opacity: .88; }
+.ms-item .ms-l.section-strata, .ms-item .ms-l.section-center, .ms-item .ms-l.section-support { stroke: var(--ms-section-line); }
+.ms-item .ms-l.section-strata { stroke-opacity: .55; }

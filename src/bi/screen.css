@@ -71,9 +71,17 @@
 .bi-empty { height: 100%; padding: 8px; display: grid; place-items: center; color: var(--bi-faint); font-size: 13px; text-align: center; }
 
 /* 画布区域直接呈现空间组件的只读预览，编辑时由画布打开完整编辑器。 */
-.bi-space-widget { position: relative; height: 100%; min-height: 180px; overflow: hidden; border: 1px solid color-mix(in srgb, var(--bi-accent) 44%, var(--bi-panel-border)); background: var(--bi-space-preview-bg, #eef3f8); }
+.bi-space-widget { position: relative; height: 100%; min-height: 0; overflow: hidden; border: 1px solid color-mix(in srgb, var(--bi-accent) 44%, var(--bi-panel-border)); background: var(--bi-space-preview-bg, #eef3f8); }
 .bi-space-widget__preview { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; }
-.bi-space-widget > em { position: absolute; z-index: 1; right: 12px; bottom: 10px; padding: 3px 8px; border: 1px solid rgb(126 193 239 / 40%); background: rgb(4 16 30 / 78%); color: #b8e2ff; font-size: 11px; font-style: normal; pointer-events: none; }
+.bi-space-widget__preview.is-interactive { pointer-events: auto; }
+.bi-space-widget:fullscreen { width: 100%; height: 100%; border: 0; }
+.bi-space-widget[popover] { box-sizing: border-box; position: fixed; inset: 0; width: 100vw; height: 100dvh; margin: 0; padding: 0; border: 0; }
+.bi-space-widget__fullscreen { position: absolute; z-index: 1; top: 8px; right: 8px; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 9px; border: 1px solid rgb(126 193 239 / 40%); border-radius: 5px; background: rgb(4 16 30 / 86%); color: #e7f3ff; font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; transform: scale(var(--bi-space-control-scale, 1)); transform-origin: top right; }
+.bi-space-widget__fullscreen svg { width: 15px; height: 15px; }
+.bi-space-widget__fullscreen:hover, .bi-space-widget__fullscreen:focus-visible { background: #143552; border-color: #88c6f2; }
+.bi-space-widget:fullscreen .bi-space-widget__fullscreen { top: 12px; right: 12px; transform: none; }
+.bi-space-widget[popover] .bi-space-widget__fullscreen { top: 12px; right: 12px; transform: none; }
+.bi-space-widget > em { position: absolute; z-index: 1; right: 8px; bottom: 8px; padding: 3px 8px; border: 1px solid rgb(126 193 239 / 40%); background: rgb(4 16 30 / 78%); color: #b8e2ff; font-size: 11px; font-style: normal; pointer-events: none; }
 
 .bi-w__tools { flex: none; min-width: 0; display: flex; align-items: center; gap: 10px; }
 .bi-w__tools.is-floating { position: absolute; z-index: 2; top: 8px; right: 10px; }

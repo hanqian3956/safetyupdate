@@ -3,11 +3,12 @@
 
 import { useSyncExternalStore } from "react";
 import { clone, duplicateScreen, normalizeScreen } from "./model.js";
-import { buildTemplates } from "./templates.js";
+import { buildSpaceWorkspace, buildTemplates, SPACE_WORKSPACE_ID } from "./templates.js";
 
 const STORAGE_KEY = "bi:screens:v1";
 const SEED_KEY = "bi:screens:seed";
 const SAFETY_SPACE_CLEANUP_KEY = "bi:screens:safety-space-cleanup:v1";
+const SPACE_WORKSPACE_SEED_KEY = "bi:screens:space-workspace-seed:v1";
 // Bump when the built-in templates change. Built-in screens nobody has edited are then
 // replaced by the new version; edited ones are left as they are.
 const SEED_VERSION = "3";
@@ -77,6 +78,17 @@ function load() {
     }
   } catch {
     // Without storage, the built-in template is regenerated from its space-free definition.
+  }
+  try {
+    if (!window.localStorage.getItem(SPACE_WORKSPACE_SEED_KEY)) {
+      if (!screens.some((screen) => screen.id === SPACE_WORKSPACE_ID)) {
+        screens = [buildSpaceWorkspace(), ...screens];
+        if (!writeStorage()) return screens;
+      }
+      window.localStorage.setItem(SPACE_WORKSPACE_SEED_KEY, "1");
+    }
+  } catch {
+    // Keep the other screens available when browser storage is blocked.
   }
   return screens;
 }
