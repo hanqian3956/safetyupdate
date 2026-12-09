@@ -17,10 +17,12 @@ import {
 import { getDataset, getField } from "../data/datasets.js";
 import { GRANULARITIES, TIME_PRESETS } from "../query/engine.js";
 import { chartColors, SCREEN_SIZES, THEMES, getTheme } from "../screen/themes.js";
+import { layoutBody, selectionRoots } from "../screen/widgetLayout.js";
 import { Button, IconButton, notify, NumberInput, Switch } from "../ui.jsx";
 import { getWidgetType, resolveTone } from "../widgets/registry.js";
 import { DataPanel, DatasetSelect, Section } from "./DataPanel.jsx";
 import { alignedPositions, distributedPositions } from "./geometry.js";
+import { LayoutProperties } from "./LayoutProperties.jsx";
 
 const MAX_IMAGE_BYTES = 400 * 1024;
 
@@ -91,6 +93,10 @@ function ColorControl({ value, fallback, theme, onChange }) {
 function SeriesColorsControl({ value, widget, theme, onChange }) {
   const custom = Array.isArray(value) && value.length > 0;
   const colors = chartColors(theme, widget.style).slice(0, 8);
+  const updateColor = (index, color) => {
+    if (color === colors[index]) return;
+    onChange(colors.map((entry, position) => (position === index ? color : entry)));
+  };
   return (
     <div className="bi-seriescolors">
       <div>
@@ -101,7 +107,7 @@ function SeriesColorsControl({ value, widget, theme, onChange }) {
             className="bi-color"
             value={color}
             aria-label={`第 ${index + 1} 个颜色`}
-            onChange={(event) => onChange(colors.map((entry, position) => (position === index ? event.target.value : entry)))}
+            onChange={(event) => updateColor(index, event.currentTarget.value)}
           />
         ))}
       </div>
@@ -194,9 +200,11 @@ function StyleControl({ item, widget, theme, onChange }) {
 }
 
 function PositionBlock({ widget, editor }) {
+  const parent = editor.screen.widgets.find((entry) => entry.id === widget.parentId);
+  const frame = parent ? layoutBody(parent) : null;
   const set = (key) => (value) => editor.updateWidget(widget.id, { [key]: Math.round(value) }, `box:${widget.id}:${key}`);
   const align = (mode) => {
-    const position = alignedPositions([widget], mode, editor.screen).get(widget.id);
+    const position = alignedPositions([widget], mode, frame ? { width: frame.w, height: frame.h } : editor.screen).get(widget.id);
     editor.updateWidget(widget.id, position);
   };
   return (
@@ -207,7 +215,7 @@ function PositionBlock({ widget, editor }) {
         <label><span>宽</span><NumberInput value={widget.w} min={20} onChange={set("w")} /></label>
         <label><span>高</span><NumberInput value={widget.h} min={20} onChange={set("h")} /></label>
       </div>
-      <AlignButtons label="对齐到画布" onAlign={align} />
+      <AlignButtons label={parent ? "对齐到容器" : "对齐到画布"} onAlign={align} />
     </Section>
   );
 }
@@ -246,6 +254,7 @@ function StylePanel({ widget, editor }) {
   return (
     <div className="bi-form">
       <PositionBlock widget={widget} editor={editor} />
+      {widget.type === "layout" ? <LayoutProperties widget={widget} editor={editor} /> : null}
       {sections.map((section) => (
         <Section key={section.title} title={section.title}>
           {section.items.map((item) => (
@@ -257,6 +266,8 @@ function StylePanel({ widget, editor }) {
                 theme={theme}
                 onChange={(value) => {
                   const patch = { [item.key]: value };
+                  // 自定义色板应优先于风险等级、状态等预设语义色，和属性提示保持一致。
+                  if (item.control === "colors") patch.semantic = false;
                   // A filter's field belongs to its dataset, and its name follows what it filters.
                   if (widget.type === "filter" && item.key === "datasetId") patch.field = "";
                   if (widget.type === "filter" && item.key === "kind") patch.label = "";
@@ -446,19 +457,20 @@ function ScreenSettings({ editor }) {
 }
 
 function MultiPanel({ widgets, editor }) {
-  const movable = widgets.filter((widget) => !widget.locked);
+  const movable = selectionRoots(editor.screen.widgets, widgets.filter((widget) => !widget.locked).map((widget) => widget.id));
+  const sameParent = movable.every((widget) => widget.parentId === movable[0]?.parentId);
   const place = (positions) => editor.updateWidgets(movable.map((widget) => widget.id), (widget) => ({ ...widget, ...(positions.get(widget.id) ?? {}) }));
   return (
     <div className="bi-form">
       <Section title={`已选中 ${widgets.length} 个组件`}>
-        <AlignButtons
+        {sameParent && movable.length > 1 ? <AlignButtons
           label="相互对齐"
           onAlign={(mode) => place(alignedPositions(movable, mode, editor.screen))}
           onDistribute={(axis) => place(distributedPositions(movable, axis))}
           canDistribute={movable.length >= 3}
-        />
+        /> : null}
         <div className="bi-inline bi-inline--wrap">
-          <Button onClick={() => editor.duplicateWidgets(widgets)}>复制</Button>
+          <Button onClick={() => editor.duplicateWidgets(editor.screen.widgets, widgets.map((widget) => widget.id))}>复制</Button>
           <Button onClick={() => editor.updateWidgets(widgets.map((widget) => widget.id), (widget) => ({ ...widget, locked: true }))}>锁定</Button>
           <Button variant="danger" onClick={() => editor.removeWidgets(widgets.map((widget) => widget.id))}>删除</Button>
         </div>

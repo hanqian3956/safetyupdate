@@ -2,7 +2,8 @@
 // Drags use begin → transient… → end so a whole gesture is a single undo step.
 
 import { useMemo, useReducer } from "react";
-import { duplicateWidget } from "../screen/model.js";
+import { duplicateWidgets } from "../screen/model.js";
+import { widgetDescendants } from "../screen/widgetLayout.js";
 
 const HISTORY_LIMIT = 80;
 const COALESCE_MS = 1200;
@@ -115,18 +116,31 @@ export function useEditor(initialScreen) {
         apply((screen) => mapWidgets(screen, [id], (widget) => ({ ...widget, style: { ...widget.style, ...patch } })), key),
       addWidgets: (widgets) => {
         apply((screen) => ({ ...screen, widgets: [...screen.widgets, ...widgets] }));
-        dispatch({ type: "select", ids: widgets.map((widget) => widget.id) });
+        const added = new Set(widgets.map((widget) => widget.id));
+        dispatch({ type: "select", ids: widgets.filter((widget) => !added.has(widget.parentId)).map((widget) => widget.id) });
       },
       removeWidgets: (ids) => {
-        const set = new Set(ids);
-        apply((screen) => ({ ...screen, widgets: screen.widgets.filter((widget) => !set.has(widget.id)) }));
+        apply((screen) => {
+          const set = widgetDescendants(screen.widgets, ids);
+          return { ...screen, widgets: screen.widgets.filter((widget) => !set.has(widget.id)) };
+        });
         dispatch({ type: "select", ids: [] });
       },
-      duplicateWidgets: (widgets) => {
-        const copies = widgets.map((widget) => duplicateWidget(widget));
+      duplicateWidgets: (screenWidgets, ids) => {
+        const copies = duplicateWidgets(screenWidgets, ids);
         apply((screen) => ({ ...screen, widgets: [...screen.widgets, ...copies] }));
-        dispatch({ type: "select", ids: copies.map((widget) => widget.id) });
+        const added = new Set(copies.map((widget) => widget.id));
+        dispatch({ type: "select", ids: copies.filter((widget) => !added.has(widget.parentId)).map((widget) => widget.id) });
       },
+      revealWidget: (widgetId) => apply((screen) => {
+        const index = new Map(screen.widgets.map((widget) => [widget.id, widget]));
+        const tabs = new Map();
+        for (let child = index.get(widgetId); child?.parentId; child = index.get(child.parentId)) {
+          tabs.set(child.parentId, child.tabId);
+        }
+        if (![...tabs].some(([id, tabId]) => index.get(id)?.style.activeTabId !== tabId)) return screen;
+        return mapWidgets(screen, [...tabs.keys()], (widget) => ({ ...widget, style: { ...widget.style, activeTabId: tabs.get(widget.id) } }));
+      }),
       // mode: "front" | "back" | "forward" | "backward"
       reorder: (ids, mode) =>
         apply((screen) => {
@@ -140,8 +154,13 @@ export function useEditor(initialScreen) {
           const order = mode === "forward" ? [...widgets.keys()].reverse() : [...widgets.keys()];
           const step = mode === "forward" ? 1 : -1;
           order.forEach((index) => {
-            const target = index + step;
-            if (!set.has(widgets[index].id) || target < 0 || target >= widgets.length || set.has(widgets[target].id)) return;
+            const widget = widgets[index];
+            if (!set.has(widget.id)) return;
+            let target = index + step;
+            while (target >= 0 && target < widgets.length && (
+              (widgets[target].parentId || null) !== (widget.parentId || null) || (widgets[target].tabId || null) !== (widget.tabId || null)
+            )) target += step;
+            if (target < 0 || target >= widgets.length || set.has(widgets[target].id)) return;
             [widgets[index], widgets[target]] = [widgets[target], widgets[index]];
           });
           return { ...screen, widgets };

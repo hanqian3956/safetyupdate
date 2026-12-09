@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>矿山安全空间态势组件 - 编辑器</title>
-  <link rel="stylesheet" href="mine-space/mine-space.css?v=space-labels">
+  <link rel="stylesheet" href="mine-space/mine-space.css?v=alarm-bar-v1">
   <!-- minefield-stack:begin -->
-  <link rel="stylesheet" href="mine-space/minefield-stack.css?v=minefield-stack">
+  <link rel="stylesheet" href="mine-space/minefield-stack.css?v=alarm-bar-v1">
   <!-- minefield-stack:end -->
   <style>
     html, body { margin: 0; height: 100%; background: #060c18; }
@@ -28,10 +28,10 @@
 
   <script src="mine-space/iso.js"></script>
   <script src="mine-space/shapes.js"></script>
-  <script src="mine-space/mine-space.js?v=space-labels-v3"></script>
+  <script src="mine-space/mine-space.js?v=alarm-bar-v1"></script>
   <script src="mine-space/demo-layout.js"></script>
   <!-- minefield-stack:begin -->
-  <script src="mine-space/minefield-stack.js?v=shared-surface"></script>
+  <script src="mine-space/minefield-stack.js?v=alarm-bar-v1"></script>
   <!-- minefield-stack:end -->
   <script>
     var KEY = 'mine-space-layout-v3';
@@ -64,7 +64,9 @@
     var hparts = location.hash.slice(1).split('&');
     var canvasOnly = hparts.indexOf('canvas') >= 0;
     var canvasDrill = canvasOnly && hparts.indexOf('drill') >= 0;
-    var embeddedEditor = !canvasOnly && window.parent !== window && new URLSearchParams(location.search).get('embedded') === '1';
+    var searchParams = new URLSearchParams(location.search);
+    var embeddedEditor = !canvasOnly && window.parent !== window && searchParams.get('embedded') === '1';
+    var openEntrySpace = embeddedEditor || searchParams.get('open') === 'entry';
     var isPreview = hparts.indexOf('preview') >= 0 || canvasOnly;
     var initLv = (hparts.filter(function (x) { return x.indexOf('lv=') === 0; })[0] || '').slice(3) || undefined;
     var yawStr = (hparts.filter(function (x) { return x.indexOf('yaw=') === 0; })[0] || '').slice(4);
@@ -81,10 +83,11 @@
       yaw: initYaw,
       theme: readSpaceTheme(),
       entrySpace: readEntrySpace(),
+      openEntrySpace: openEntrySpace,
       readonly: canvasOnly,
       canvasOnly: canvasOnly,
       canvasDrill: canvasDrill,
-      layout: canvasOnly ? readCanvasLayout() : readLayout(),
+      layout: (canvasOnly || openEntrySpace) ? readCanvasLayout() : readLayout(),
       alarms: MineSpace.demoAlarms,
       onClose: embeddedEditor ? function () {
         window.parent.postMessage({ source: 'mine-space', type: 'close-editor' }, window.location.origin);
@@ -102,6 +105,9 @@
       onChange: function (layout, spaceId) {
         localStorage.setItem(spaceId === undefined ? KEY : sceneKey(spaceId), JSON.stringify(layout));
         syncTheme(layout);
+        if (stackView) stackView.sync();
+      },
+      onAlarmChange: function () {
         if (stackView) stackView.sync();
       },
       onSelectZone: function (info) { console.log('[区域点击]', info); },
@@ -145,6 +151,9 @@
       }
       if (data && data.source === 'workbench' && data.type === 'stack-mode' && stackView) {
         stackView.setEnabled(!!data.enabled);
+      }
+      if (data && data.source === 'workbench' && data.type === 'space-fullscreen') {
+        ms.setHostFullscreen(!!data.fullscreen);
       }
     });
     if (canvasDrill && window.parent !== window) window.addEventListener('keydown', function (event) {

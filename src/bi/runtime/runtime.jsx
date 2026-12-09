@@ -8,6 +8,7 @@ import { getDataset, getField } from "../data/datasets.js";
 import { getDataVersion, getRows } from "../data/dataStore.js";
 import { runDetail, runQuery } from "../query/engine.js";
 import { getTheme } from "../screen/themes.js";
+import { widgetFrames } from "../screen/widgetLayout.js";
 import { describeFilter, describeLink, levelFilter, linkageToken, resolveLink } from "./linkage.js";
 
 const RuntimeContext = createContext(null);
@@ -183,10 +184,20 @@ export function ScreenRuntime({ screen, mode = "view", children }) {
   const interactive = mode !== "design";
   const theme = getTheme(screen.theme);
   const [filterValues, setFilterValues] = useState({});
+  const [layoutSelections, setLayoutSelections] = useState({});
   const [linkage, setLinkage] = useState(null);
   const [drill, setDrill] = useState({});
   const [detail, setDetail] = useState(null);
   const [refresh, setRefresh] = useState(() => ({ at: Date.now(), version: getDataVersion(), count: 0 }));
+
+  const setLayoutSelection = useCallback((id, selection) => {
+    setLayoutSelections((previous) => {
+      const next = typeof selection === "function" ? selection(previous[id]) : selection;
+      return previous[id] === next ? previous : { ...previous, [id]: next };
+    });
+  }, []);
+  const visible = useMemo(() => widgetFrames(screen, layoutSelections), [screen, layoutSelections]);
+  const visibleLinkage = linkage && visible.has(linkage.sourceId) ? linkage : null;
 
   const refreshNow = useCallback(() => {
     setRefresh((previous) => ({ at: Date.now(), version: getDataVersion(), count: previous.count + 1 }));
@@ -203,7 +214,7 @@ export function ScreenRuntime({ screen, mode = "view", children }) {
   // Filter widgets are described by value so dragging things around does not re-run queries.
   const filterSignature = JSON.stringify(
     screen.widgets
-      .filter((widget) => widget.type === "filter" && !widget.hidden)
+      .filter((widget) => widget.type === "filter" && visible.has(widget.id))
       .map((widget) => ({
         id: widget.id,
         kind: widget.style.kind,
@@ -255,6 +266,7 @@ export function ScreenRuntime({ screen, mode = "view", children }) {
   }, [linkage]);
   const resetInteractions = useCallback(() => {
     setFilterValues({});
+    setLayoutSelections({});
     setLinkage(null);
     setDrill({});
     setDetail(null);
@@ -271,12 +283,14 @@ export function ScreenRuntime({ screen, mode = "view", children }) {
       refreshCount: refresh.count,
       dataKey,
       globalFilters,
-      linkage: interactive ? linkage : null,
+      linkage: interactive ? visibleLinkage : null,
       linkageEnabled,
       drill: interactive ? drill : {},
       detail: interactive ? detail : null,
       refreshNow,
       setFilterValue,
+      layoutSelections,
+      setLayoutSelection,
       pick,
       drillTo,
       clearLinkage,
@@ -286,7 +300,7 @@ export function ScreenRuntime({ screen, mode = "view", children }) {
     }),
     // refresh.at is represented by dataKey / refresh.count; listing it would re-render every second.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mode, interactive, theme, dataKey, refresh.count, globalFilters, linkage, drill, detail, linkageEnabled, refreshNow, setFilterValue, pick, drillTo, clearLinkage, resetInteractions],
+    [mode, interactive, theme, dataKey, refresh.count, globalFilters, visibleLinkage, drill, detail, linkageEnabled, refreshNow, setFilterValue, layoutSelections, setLayoutSelection, pick, drillTo, clearLinkage, resetInteractions],
   );
 
   return <RuntimeContext.Provider value={value}>{children}</RuntimeContext.Provider>;

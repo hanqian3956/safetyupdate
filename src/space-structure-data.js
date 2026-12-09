@@ -17,8 +17,31 @@ const DEFAULT_TREE = [
         ]),
       ]),
     ]),
+    spaceNode("seed-level-2", "二水平", [
+      spaceNode("seed-district-3", "三采区（盘区）", [
+        spaceNode("seed-section-300", "300m区段", [
+          spaceNode("seed-section-300-face-1", "301工作面"),
+        ]),
+      ]),
+    ]),
   ]),
 ];
+
+// 新增演示节点时合并到已保存的默认树，避免本地已编辑的空间架构被重置。
+function mergeMissingNodes(nodes, defaults) {
+  const current = Array.isArray(nodes) ? nodes : [];
+  return [
+    ...current.map((node) => {
+      const fallback = defaults.find((item) => item.id === node.id);
+      return fallback
+        ? { ...node, children: mergeMissingNodes(node.children, fallback.children) }
+        : { ...node, children: mergeMissingNodes(node.children, []) };
+    }),
+    ...defaults
+      .filter((item) => !current.some((node) => node.id === item.id))
+      .map((item) => structuredClone(item)),
+  ];
+}
 
 function isLegacyDefaultTree(nodes, level = 0) {
   if (!Array.isArray(nodes)) return false;
@@ -31,7 +54,7 @@ function isLegacyDefaultTree(nodes, level = 0) {
 export function readSpaceStructure() {
   try {
     const saved = JSON.parse(localStorage.getItem(SPACE_STRUCTURE_KEY));
-    if (Array.isArray(saved) && !isLegacyDefaultTree(saved)) return saved;
+    if (Array.isArray(saved) && !isLegacyDefaultTree(saved)) return mergeMissingNodes(saved, DEFAULT_TREE);
   } catch {
     // Use the default structure if browser storage is unavailable.
   }

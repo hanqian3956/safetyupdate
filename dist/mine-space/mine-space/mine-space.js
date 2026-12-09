@@ -47,6 +47,7 @@
   function normAlarm(a) {
     return {
       id: a.id != null ? String(a.id) : uid('al'),
+      spaceId: a.spaceId != null ? String(a.spaceId) : '',
       zoneId: a.zoneId != null ? String(a.zoneId) : '',
       level: normLevel(a.level),
       type: a.type || '报警',
@@ -372,6 +373,75 @@
     return !!node && (node.id === 'seed-bajiaojing' || (node.depth === 1 && /地表|地面|工业广场/.test(node.name)));
   }
 
+  function structureComponentType(depth) {
+    return ['minefield', 'horizon', 'miningArea', 'sublevel', 'workfaceZone'][Math.min(Math.max(depth, 0), 4)];
+  }
+
+  function syncStructureComponents(layout, node) {
+    if (!node || node.depth < 1 || node.depth >= 4 || !layout || !Array.isArray(layout.items)) return layout;
+    var children = Array.isArray(node.children) ? node.children : [];
+    var childIds = {};
+    children.forEach(function (child) { childIds[child.id] = true; });
+    var existing = {};
+    layout.items = layout.items.filter(function (item) {
+      if (!item.structureGenerated || item.structureParentId !== node.id) return true;
+      if (childIds[item.structureNodeId]) {
+        existing[item.structureNodeId] = item;
+        return true;
+      }
+      return false;
+    });
+    if (!children.length) return layout;
+
+    var cols = Math.max(32, num(layout.canvas && layout.canvas.cols, 64));
+    var rows = Math.max(28, num(layout.canvas && layout.canvas.rows, 46));
+    var columns = Math.min(3, Math.max(1, children.length));
+    var rowCount = Math.ceil(children.length / columns);
+    var gap = 3.2, marginX = 5, marginY = 16;
+    var cellW = (cols - marginX * 2 - gap * (columns - 1)) / columns;
+    var cellD = (rows - marginY * 2 - gap * (rowCount - 1)) / rowCount;
+    var levelId = layout.levels && layout.levels[0] ? layout.levels[0].id : 'surface';
+
+    children.forEach(function (child, index) {
+      var type = structureComponentType(child.depth);
+      var def = SH.map[type];
+      if (!def) return;
+      var col = index % columns, row = Math.floor(index / columns);
+      var w = Math.max(6, Math.min(def.w, cellW));
+      var d = Math.max(4, Math.min(def.d, cellD));
+      var generated = {
+        id: 'structure-' + String(child.id).replace(/[^a-zA-Z0-9_-]/g, '-'),
+        type: type,
+        name: child.name,
+        level: levelId,
+        x: fx(marginX + col * (cellW + gap) + (cellW - w) / 2),
+        y: fx(marginY + row * (cellD + gap) + (cellD - d) / 2),
+        w: fx(w), d: fx(d), h: def.h, rot: 0,
+        zoneId: 'SPACE-' + String(child.id).replace(/[^a-zA-Z0-9]/g, '').slice(-12).toUpperCase(),
+        baseRisk: 0,
+        showLabel: true,
+        structureGenerated: true,
+        structureParentId: node.id,
+        structureNodeId: child.id,
+        sensors: '', owner: '', phone: '', note: ''
+      };
+      if (existing[child.id]) {
+        Object.assign(existing[child.id], {
+          type: type,
+          name: child.name,
+          level: levelId,
+          showLabel: true,
+          structureGenerated: true,
+          structureParentId: node.id,
+          structureNodeId: child.id
+        });
+      } else {
+        layout.items.push(generated);
+      }
+    });
+    return layout;
+  }
+
   function mockSpaceLayout(node, canvas) {
     var title = node ? node.name : '全部空间';
     var demo = MS.demoLayout;
@@ -388,7 +458,7 @@
       return (seed * 31 + ch.charCodeAt(0)) >>> 0;
     }, 0) : 0;
     var depth = node ? Math.min(Math.max(0, node.depth || 0), 4) : -1;
-    var prefix = node ? 'Z-' + String(node.id).replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase() : 'Z-ALL';
+    var prefix = node ? 'Z-' + String(node.id).replace(/^seed-/, '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase() : 'Z-ALL';
 
     function addS(type, name, x, y, w, d, h, extra) {
       var def = SH.map[type] || {};
@@ -603,9 +673,13 @@
     var S = {
       mode: opts.mode === 'preview' ? 'preview' : 'edit',
       canvasOnly: !!opts.canvasOnly,
+      hostFullscreen: false,
       layout: initLayout,
       level: opts.level || initLayout.levels[0].id,
       alarms: (opts.alarms || []).map(normAlarm),
+      previewAlarms: [],
+      dismissedPreviewIds: {},
+      previewCleared: false,
       sel: [],
       k: 1, tx: 0, ty: 0,
       yaw: ((initYaw % 360) + 360) % 360,
@@ -636,7 +710,15 @@
     var gridId = tabsId + '-grid';
     var spaceRoots = [], spacesById = new Map(), activeSpace = null, spaceReady = false, spaceTileCache = null;
     var entrySpaceId = typeof opts.entrySpace === 'string' ? opts.entrySpace : '';
+    var openEntrySpace = !!opts.openEntrySpace;
+    var hasInitialAlarms = Array.isArray(opts.alarms) && opts.alarms.length > 0;
     var renderedSpaceTiles = null;
+    var renderedSpaceModelKey = '';
+    var spaceAlarmCache = null;
+
+    function isDerivedMinefield() {
+      return !!(activeSpace && activeSpace.depth === 0);
+    }
 
     /* ---------------- DOM ---------------- */
     var root = document.createElement('div');
@@ -686,6 +768,7 @@
       '</g></svg>' +
       '<div class="ms-space-canvas-empty" data-ref="spaceEmpty" hidden>当前空间没有下级节点</div>' +
       '<nav class="ms-space-path" data-ref="spacePath" aria-label="空间路径" hidden></nav>' +
+      '<div class="ms-alarm-bar" data-ref="alarmBar" aria-label="预警统计" hidden></div>' +
       '<div class="ms-levels" data-ref="levels"></div>' +
       '<div class="ms-hud ms-preview-only" data-ref="hud"></div>' +
       '<div class="ms-drawer ms-preview-only" data-ref="drawer"></div>' +
@@ -755,15 +838,24 @@
 
     /* ---------------- 风险计算 ---------------- */
     function alarmsOf(zoneId) {
-      if (!zoneId) return [];
-      return S.alarms.filter(function (a) { return a.zoneId === zoneId; });
+      if (S.mode !== 'preview' || !zoneId) return [];
+      return currentAlarms().filter(function (a) { return a.zoneId === zoneId; });
     }
     function riskOf(it, canvas) {
-      var lv = 0, al = alarmsOf(it.zoneId);
+      var lv = 0, al = alarmsOf(it.zoneId), alarmCount = al.length;
       al.forEach(function (a) { if (!lv || a.level < lv) lv = a.level; });
       var alarmLv = lv;
+      // Structure-generated regions aggregate alerts from all of their descendants.
+      if (S.mode === 'preview' && it.structureNodeId) {
+        var summary = getSpaceAlarmSummary(it.structureNodeId);
+        if (summary && summary.count) {
+          alarmCount += summary.count;
+          if (!alarmLv || summary.worst < alarmLv) alarmLv = summary.worst;
+          if (!lv || summary.worst < lv) lv = summary.worst;
+        }
+      }
       if ((canvas || cv()).showBaseRisk && it.baseRisk && (!lv || it.baseRisk < lv)) lv = +it.baseRisk;
-      return { lv: lv, alarm: alarmLv, count: al.length };
+      return { lv: lv, alarm: alarmLv, count: alarmCount };
     }
     function zones(levelId) {
       var map = {}, list = [];
@@ -1039,7 +1131,11 @@
         });
       });
       var html = '';
-      orderedPieces(all, idx, S.cam).forEach(function (p) { html += '<g class="ms-item" data-id="' + p.id + '">' + p.html + '</g>'; });
+      orderedPieces(all, idx, S.cam).forEach(function (p) {
+        var item = byId(p.id);
+        var drill = S.mode === 'preview' && item && item.structureNodeId;
+        html += '<g class="ms-item" data-id="' + p.id + '"' + (drill ? ' data-space="' + esc(item.structureNodeId) + '" role="button" tabindex="0" aria-label="进入 ' + esc(item.name) + '"' : '') + '>' + p.html + '</g>';
+      });
       R.scene.innerHTML = html;
       applyClasses();
       renderOverlay();
@@ -1065,7 +1161,8 @@
         if (!it) continue;
         var ic = itemClass(it);
         g.setAttribute('class', ic.cls);
-        if (it.color && !ic.risk.lv) g.style.setProperty('--c', it.color);
+        // Custom colors win during editing; active preview alerts retain their risk color.
+        if (it.color && !(S.mode === 'preview' && ic.risk.alarm)) g.style.setProperty('--c', it.color);
         else g.style.removeProperty('--c');
       }
       root.style.setProperty('--ms-glow', num(cv().glow, 1));
@@ -1231,7 +1328,12 @@
       if (S.hist.length > 100) S.hist.shift();
       S.hi = S.hist.length - 1;
       updateToolbar();
-      if (!silent) emit('onChange', getLayout(), spaceReady ? (activeSpace ? activeSpace.id : '') : undefined);
+      if (!silent) {
+        invalidateSpaceAlarmCache();
+        renderSpaceNavigation();
+        renderAlarmBar();
+        emit('onChange', getLayout(), spaceReady ? (activeSpace ? activeSpace.id : '') : undefined);
+      }
     }
     function restore(i) {
       if (i < 0 || i >= S.hist.length) return;
@@ -1261,6 +1363,7 @@
       return 'ZONE-' + (n < 10 ? '00' : n < 100 ? '0' : '') + n;
     }
     function addShape(type, cx, cy) {
+      if (isDerivedMinefield()) { toast('井田页面由下属层级自动汇总，不支持新增组件'); return null; }
       var D = SH.map[type];
       if (!D) return null;
       var it = {
@@ -1275,6 +1378,7 @@
       return it;
     }
     function addPath(ptype, pts) {
+      if (isDerivedMinefield()) { toast('井田页面由下属层级自动汇总，不支持新增组件'); return null; }
       var P = SH.pathMap[ptype];
       var clean = [];
       pts.forEach(function (p) { var l = clean[clean.length - 1]; if (!l || Math.hypot(l[0] - p[0], l[1] - p[1]) > 1e-6) clean.push(p); });
@@ -1382,6 +1486,140 @@
       return false;
     }
 
+    function invalidateSpaceAlarmCache() {
+      spaceAlarmCache = null;
+      renderedSpaceModelKey = '';
+    }
+
+    function useDemoNodeAlarms() {
+      return !S.previewCleared && (S.mode === 'preview' || hasInitialAlarms);
+    }
+
+    function previewAlarmsForSpace(node, layout) {
+      if (!node || !layout || !Array.isArray(layout.items) || !useDemoNodeAlarms()) return [];
+      var zoned = layout.items.filter(function (item) { return item.zoneId; });
+      if (!zoned.length) return [];
+      function zone(pattern, fallback) {
+        var found = zoned.filter(function (item) { return pattern.test(item.name || ''); })[0];
+        return found ? found.zoneId : (zoned[fallback] && zoned[fallback].zoneId);
+      }
+      var now = Date.now();
+      var list = [];
+      if (node.depth === 1) {
+        var gasZone = zone(/开拓迎头|运输大巷/, 0);
+        var powerZone = zone(/中央变电所/, 2);
+        var waterZone = zone(/主排水泵房/, 3);
+        list = [
+          { id: 'preview-' + node.id + '-gas', spaceId: node.id, zoneId: gasZone, level: 1, type: '瓦斯浓度超限', message: node.name + '延深迎头 CH4 达 1.16%（阈值 1.0%）', time: new Date(now - 2 * 60000).toISOString() },
+          { id: 'preview-' + node.id + '-power', spaceId: node.id, zoneId: powerZone, level: 2, type: '设备温度异常', message: '中央变电所 2# 高压柜触点温度持续升高', time: new Date(now - 6 * 60000).toISOString() },
+          { id: 'preview-' + node.id + '-water', spaceId: node.id, zoneId: waterZone, level: 3, type: '水位超限', message: '主水仓水位接近预警线，建议及时排水', time: new Date(now - 11 * 60000).toISOString() }
+        ];
+      } else if (node.depth === 2) {
+        var siblings2 = node.parent && Array.isArray(node.parent.children) ? node.parent.children : [];
+        if (!siblings2.length || siblings2[0].id === node.id) {
+          var headZone = zone(/准备掘进面|掘进/, 0);
+          list = [
+            { id: 'preview-' + node.id + '-co', spaceId: node.id, zoneId: headZone, level: 2, type: '一氧化碳超限', message: node.name + '准备掘进面 CO 达 28ppm（阈值 24ppm）', time: new Date(now - 5 * 60000).toISOString() }
+          ];
+        }
+      } else if (node.depth === 4) {
+        var siblings4 = node.parent && Array.isArray(node.parent.children) ? node.parent.children : [];
+        var idx4 = siblings4.indexOf(node);
+        var parentSiblings = node.parent && node.parent.parent && node.parent.parent.parent && Array.isArray(node.parent.parent.parent.children)
+          ? node.parent.parent.parent.children : [];
+        var isFirstDistrict = !parentSiblings.length || !node.parent || !node.parent.parent || parentSiblings[0].id === node.parent.parent.id;
+        var machineZone = zone(/综采机组|掘进机|核心作业区|迎头管控区/, 0);
+        if (isFirstDistrict && idx4 <= 0) {
+          list = [
+            { id: 'preview-' + node.id + '-ch4', spaceId: node.id, zoneId: machineZone, level: 1, type: '瓦斯浓度超限', message: node.name + '上隅角 CH4 达 1.24%（阈值 1.0%）', time: new Date(now - 90 * 1000).toISOString() }
+          ];
+        } else if (isFirstDistrict && idx4 === 1) {
+          list = [
+            { id: 'preview-' + node.id + '-vent', spaceId: node.id, zoneId: machineZone, level: 2, type: '局扇风量异常', message: node.name + '迎头风筒末端风速低于阈值', time: new Date(now - 4 * 60000).toISOString() }
+          ];
+        } else if (!isFirstDistrict && idx4 <= 0) {
+          list = [
+            { id: 'preview-' + node.id + '-dust', spaceId: node.id, zoneId: machineZone, level: 3, type: '粉尘浓度超限', message: node.name + '回风侧呼吸性粉尘浓度偏高', time: new Date(now - 8 * 60000).toISOString() }
+          ];
+        }
+      }
+      return list.filter(function (alarm) {
+        return alarm.zoneId && !S.dismissedPreviewIds[alarm.id];
+      }).map(normAlarm);
+    }
+
+    function ownAlarmsForNode(node, resolvedLayout) {
+      if (!node) return S.alarms.slice();
+      var layout = resolvedLayout || (node === activeSpace ? S.layout : resolveSpaceLayout(node.id, node));
+      var zoneSet = {};
+      if (layout && Array.isArray(layout.items)) {
+        layout.items.forEach(function (it) { if (it && it.zoneId) zoneSet[it.zoneId] = 1; });
+      }
+      var seen = {}, out = [];
+      S.alarms.forEach(function (a) {
+        var matchSpace = a.spaceId ? a.spaceId === node.id : !!(a.zoneId && zoneSet[a.zoneId]);
+        if (matchSpace && !seen[a.id]) { seen[a.id] = 1; out.push(a); }
+      });
+      previewAlarmsForSpace(node, layout).forEach(function (a) {
+        if (!seen[a.id]) { seen[a.id] = 1; out.push(a); }
+      });
+      return out;
+    }
+
+    function computeSpaceAlarmCache() {
+      var map = Object.create(null);
+      function walk(node) {
+        var own = ownAlarmsForNode(node);
+        var seen = {}, all = [], ownWorst = 0, childWorst = 0, childCount = 0;
+        own.forEach(function (a) {
+          if (!seen[a.id]) {
+            seen[a.id] = 1;
+            all.push(a);
+            if (!ownWorst || a.level < ownWorst) ownWorst = a.level;
+          }
+        });
+        (node.children || []).forEach(function (child) {
+          var cs = walk(child);
+          cs.alarms.forEach(function (a) {
+            if (!seen[a.id]) {
+              seen[a.id] = 1;
+              all.push(a);
+              childCount++;
+              if (!childWorst || a.level < childWorst) childWorst = a.level;
+            }
+          });
+        });
+        var worst = ownWorst;
+        if (childWorst && (!worst || childWorst < worst)) worst = childWorst;
+        var summary = {
+          ownAlarms: own,
+          alarms: all,
+          ownCount: own.length,
+          childCount: childCount,
+          count: all.length,
+          worst: worst,
+          ownWorst: ownWorst,
+          childWorst: childWorst
+        };
+        map[node.id] = summary;
+        return summary;
+      }
+      spaceRoots.forEach(walk);
+      spaceAlarmCache = map;
+      return map;
+    }
+
+    function getSpaceAlarmSummary(spaceId) {
+      if (S.mode !== 'preview' || !spaceReady || !spaceId) return null;
+      var cache = spaceAlarmCache || computeSpaceAlarmCache();
+      return cache[spaceId] || null;
+    }
+
+    function currentAlarms() {
+      if (activeSpace) return ownAlarmsForNode(activeSpace, S.layout);
+      return S.alarms;
+    }
+
     function setEntrySpace(nextId, silent) {
       var id = typeof nextId === 'string' ? nextId : '';
       if (id && spaceReady && !spacesById.has(id)) id = '';
@@ -1415,7 +1653,7 @@
 
     function renderSpaceNavigation() {
       R.spacesPane.innerHTML = spaceRoots.length
-        ? spaceButton('', '全部空间', !activeSpace, true) + spaceNamesHTML(spaceRoots)
+        ? spaceNamesHTML(spaceRoots)
         : '<p class="ms-space-empty">暂无空间</p>';
       var path = [], node = activeSpace;
       while (node) { path.unshift(node); node = node.parent; }
@@ -1449,6 +1687,13 @@
       var layout = saved && !legacyMockOnly && !wrongSurfacePreset
         ? Object.assign({}, saved, { canvas: Object.assign({}, saved.canvas, { title: next ? next.name : '全部空间' }) })
         : mockSpaceLayout(next, saved && saved.canvas ? saved.canvas : initialCanvas);
+      // Mining-area scenes are dense; keep labels on for every named facility so the model remains readable.
+      if (next && next.depth === 2 && layout.canvas && layout.canvas.mockSpace && Array.isArray(layout.items)) {
+        layout.canvas.showLabels = true;
+        layout.items = layout.items.map(function (item) {
+          return item.name ? Object.assign({}, item, { showLabel: true }) : item;
+        });
+      }
       if (wrongSurfacePreset) {
         layout.items = layout.items.concat((saved.items || []).filter(function (item) { return !/^preset-[sp]-\d+$/.test(item.id); }));
       }
@@ -1471,7 +1716,7 @@
       if (next && layout.canvas.mockSpace === true && Array.isArray(layout.items)) {
         layout.items = layout.items.filter(function (item) { return !/^mock-(shape-\d+|route)$/.test(item.id); });
       }
-      return layout;
+      return syncStructureComponents(layout, next);
     }
 
     function openSpace(id, reload) {
@@ -1480,7 +1725,10 @@
       if (!reload && activeSpace === next) return;
       activeSpace = next;
       root.classList.toggle('ms-space-children-only', !!activeSpace);
+      root.classList.toggle('ms-space-derived', !!(activeSpace && activeSpace.depth === 0));
       var layout = resolveSpaceLayout(id, next);
+      invalidateSpaceAlarmCache();
+      S.previewAlarms = previewAlarmsForSpace(next, layout);
       if (isSurfaceSpace(next) && layout.levels && layout.levels.some(function (level) { return level.id === 'surface'; })) S.level = 'surface';
       else if (!reload) S.level = layout.levels && layout.levels.length ? layout.levels[0].id : 'surface';
       if (S.rotAnim) { cancelAnimationFrame(S.rotAnim); S.rotAnim = 0; }
@@ -1508,7 +1756,7 @@
         if (!pieces.length) return;
         var style = itemClass(it, layout.canvas);
         order[it.id] = index;
-        styles[it.id] = { className: style.cls, color: style.risk.lv ? '' : it.color };
+        styles[it.id] = { className: style.cls, color: it.color || '' };
         pieces.forEach(function (piece) { parts.push(piece); b = unionB(b, piece.bounds); });
         bounds = unionB(bounds, b);
         if (it.zoneId) zones.add(it.zoneId);
@@ -1521,6 +1769,7 @@
           labels.push({ x: (b.x0 + b.x1) / 2, y: b.y0, text: it.name, risk: style.risk.lv });
         }
       });
+      var surfaceAlarms = ownAlarmsForNode(node, layout);
       return {
         html: orderedPieces(parts, order, cam).map(function (p) {
           var style = styles[p.id];
@@ -1528,7 +1777,7 @@
             (style.color ? ' style="--c:' + esc(style.color) + '"' : '') + '>' + p.html + '</g>';
         }).join(''),
         bounds: bounds, labels: labels, shaft: shaft, cols: layout.canvas.cols, rows: layout.canvas.rows,
-        count: surfaceItems.length, risk: risk, alarmCount: S.alarms.filter(function (alarm) { return zones.has(alarm.zoneId); }).length
+        count: surfaceItems.length, risk: risk, alarmCount: S.mode === 'preview' ? surfaceAlarms.filter(function (alarm) { return zones.has(alarm.zoneId); }).length : 0
       };
     }
 
@@ -1546,23 +1795,25 @@
       }
       spaceRoots = index(nodes, null, 0);
       spaceReady = true;
+      invalidateSpaceAlarmCache();
       var entryId = resolvedEntrySpaceId();
-      var targetInitial = S.canvasOnly ? entryId : '';
+      var targetInitial = (S.canvasOnly || openEntrySpace) ? entryId : '';
       if (initial || (last && !spacesById.has(last))) openSpace(targetInitial, true);
       else if (S.canvasOnly && entryId && !isDescendantOrSelf(last ? spacesById.get(last) : null, entryId)) openSpace(entryId, true);
       else {
         activeSpace = last ? spacesById.get(last) : null;
-        cv().title = activeSpace ? activeSpace.name : '全部空间';
-        applyTheme();
-        renderSpaceNavigation();
-        renderSpaceLinks();
-        renderProps();
-        fit(false);
+        openSpace(activeSpace ? activeSpace.id : '', true);
       }
     }
 
     function spaceTiles() {
-      var next = activeSpace ? activeSpace.children : spaceRoots;
+      var baseNext = activeSpace ? activeSpace.children : spaceRoots;
+      var generatedIds = {};
+      items().forEach(function (item) {
+        if (item && item.structureGenerated && item.structureParentId === (activeSpace && activeSpace.id)) generatedIds[item.structureNodeId] = true;
+      });
+      // Child nodes rendered as actual canvas components do not need a duplicate drill-down tile.
+      var next = baseNext.filter(function (node) { return !generatedIds[node.id]; });
       var cols = Math.max(1, num(cv().cols, 52)), rows = Math.max(1, num(cv().rows, 32));
       var rootBaseX = 5, rootBaseY = rows + 2;
       if (!activeSpace) {
@@ -1587,13 +1838,16 @@
           }
         }
       }
-      var key = [S.yaw, cols, rows, activeSpace ? activeSpace.id : '', rootBaseX, rootBaseY].join(':');
-      if (spaceTileCache && spaceTileCache.nodes === next && spaceTileCache.key === key) return spaceTileCache.tiles;
+      var key = [S.yaw, cols, rows, activeSpace ? activeSpace.id : '', rootBaseX, rootBaseY, Object.keys(generatedIds).sort().join(',')].join(':');
+      if (spaceTileCache && spaceTileCache.nodes === baseNext && spaceTileCache.key === key) return spaceTileCache.tiles;
       var columns = Math.max(1, Math.min(next.length, Math.floor(cols / 16)));
       var columnsWidth = cols / columns;
       var rowsHeight = rows / Math.max(1, Math.ceil(next.length / columns));
       var tiles = next.map(function (node, i) {
         var w = 15, d = 8, x = rootBaseX + (i % 3) * 19, y = rootBaseY + Math.floor(i / 3) * 11, model;
+        var isDistrict = !!activeSpace && activeSpace.depth === 1 && node.depth === 2;
+        var districtColors = ['#2878c9', '#d4872d', '#3b9a73'];
+        var tone = isDistrict ? districtColors[i % districtColors.length] : '';
         if (activeSpace && !isSurfaceSpace(activeSpace)) {
           var types = ['minefield', 'horizon', 'miningArea', 'sublevel', 'workfaceZone'];
           var shape = SH.map[types[Math.min(node.depth, types.length - 1)]];
@@ -1609,9 +1863,36 @@
         var center = model
           ? [(model.bounds.x0 + model.bounds.x1) / 2, model.bounds.y1]
           : iso.proj(x + w / 2, y + d / 2, 0, S.cam);
-        return { node: node, points: points, model: model, center: center };
+        return { node: node, points: points, model: model, center: center, isDistrict: isDistrict, tone: tone, x: x, y: y, w: w, d: d };
       });
-      spaceTileCache = { nodes: next, key: key, tiles: tiles };
+      // At district level, expose workfaces from the underlying sections as direct drill-down targets.
+      if (activeSpace && activeSpace.depth === 2) {
+        var workfaceTiles = [];
+        tiles.forEach(function (sectionTile) {
+          var faces = sectionTile.node.children || [];
+          var faceW = Math.max(5, Math.min(8, (sectionTile.w - 2) / Math.max(1, faces.length)));
+          faces.forEach(function (face, index) {
+            var x = sectionTile.x + 1 + index * ((sectionTile.w - 2) / Math.max(1, faces.length));
+            var y = sectionTile.y + sectionTile.d * .6;
+            var d = Math.max(2, Math.min(2.8, sectionTile.d * .28));
+            var points = [[x, y], [x + faceW, y], [x + faceW, y + d], [x, y + d]].map(function (p) {
+              return iso.proj(p[0], p[1], 0.35, S.cam);
+            });
+            workfaceTiles.push({
+              node: face,
+              points: points,
+              model: null,
+              center: iso.proj(x + faceW / 2, y + d / 2, 0.35, S.cam),
+              isDistrict: false,
+              isWorkface: true,
+              tone: '#1769c2',
+              x: x, y: y, w: faceW, d: d
+            });
+          });
+        });
+        tiles = tiles.concat(workfaceTiles);
+      }
+      spaceTileCache = { nodes: baseNext, key: key, tiles: tiles };
       return tiles;
     }
 
@@ -1620,21 +1901,80 @@
       R.spaceEmpty.hidden = !activeSpace || activeSpace.children.length > 0 || curItems().length > 0 || (S.canvasOnly && !canvasDrill);
       if (!R.spaceEmpty.hidden) R.spaceEmpty.textContent = S.mode === 'edit' ? '从左侧组件库拖入组件' : '当前空间没有下级节点';
       var tiles = spaceTiles();
-      if (renderedSpaceTiles !== tiles) {
-        R.spaceModels.innerHTML = tiles.map(function (tile) {
-          return tile.model ? '<g class="ms-item is-region ms-space-model">' + tile.model.html + '</g>' : '';
+      var alarms = tiles.map(function (tile) { return getSpaceAlarmSummary(tile.node && tile.node.id); });
+      var modelKey = alarms.map(function (a) { return a && a.count ? a.worst + ':' + a.count : '0'; }).join('|');
+      if (renderedSpaceTiles !== tiles || renderedSpaceModelKey !== modelKey) {
+        R.spaceModels.innerHTML = tiles.map(function (tile, idx) {
+          if (!tile.model) return '';
+          var al = alarms[idx], hasAl = !!(al && al.count > 0);
+          var rc = hasAl ? RISK[al.worst].color : '';
+          var tone = rc || tile.tone;
+          return '<g class="ms-item is-region ms-space-model' + (tile.isDistrict ? ' is-district-tile' : '') +
+            (hasAl ? ' risk-' + al.worst + ' alarm has-alarm' : '') + '"' +
+            (tone ? ' style="--ms-space-tile:' + esc(tone) + ';--c:' + esc(tone) + (rc ? ';--rc:' + esc(rc) : '') + '"' : '') + '>' +
+            tile.model.html + '</g>';
         }).join('');
         renderedSpaceTiles = tiles;
+        renderedSpaceModelKey = modelKey;
       }
-      R.spaceLinks.innerHTML = tiles.map(function (tile) {
-        var node = tile.node, label = node.name, w = Math.max(72, textW(label) + 30), offset = tile.model ? 21 : 0;
-        return '<g class="ms-space-tile' + (tile.model ? ' has-model' : '') + '"' +
-          (interactive ? ' data-space="' + esc(node.id) + '" role="button" tabindex="0" aria-label="下钻至 ' + esc(label) + '"' : '') +
+      var inv = 1 / S.k;
+      var nonWfCount = tiles.filter(function (t) { return !t.isWorkface; }).length;
+      R.spaceLinks.innerHTML = tiles.map(function (tile, idx) {
+        var node = tile.node, label = node.name, offset = tile.model ? 21 : 0;
+        var al = alarms[idx], hasAl = !!(al && al.count > 0);
+        var rc = hasAl ? RISK[al.worst].color : '';
+        var wtxt = hasAl ? RISK[al.worst].warn + ' ' + al.count : '';
+        var sectionCount = (node.children || []).length;
+        var faceCount = (node.children || []).reduce(function (total, section) { return total + (section.children || []).length; }, 0);
+        var detail = tile.isDistrict
+          ? sectionCount + ' 个区段 · ' + faceCount + ' 个工作面'
+          : (tile.isWorkface ? (hasAl ? wtxt : '工作面 · 点击进入') : '');
+        var w = Math.max(72, textW(label) + 30, detail ? textW(detail) + 26 : 0);
+        var tagHeight = detail ? 42 : 26;
+        var tagY = offset - (detail ? 20 : 13);
+        var tone = rc || tile.tone;
+        var callout = '';
+        if (hasAl && !tile.isWorkface) {
+          var dotX, dotY, dir;
+          if (tile.model && tile.model.bounds) {
+            var mb = tile.model.bounds;
+            dotX = (mb.x0 + mb.x1) / 2;
+            dotY = mb.y0 + (mb.y1 - mb.y0) * 0.22;
+            dir = nonWfCount > 1 ? (idx % 2 === 0 ? -1 : 1) : (dotX > 0 ? 1 : -1);
+          } else {
+            dotX = tile.center[0];
+            dotY = tile.center[1] - 16;
+            dir = 1;
+          }
+          var dx = dir * 22, dy = -34;
+          var bw = textW(wtxt) * 1.1 + 38, bh = 26;
+          var bx = dx + (dir > 0 ? -16 : -bw + 16), by = dy - bh;
+          var triX = bx + 15, triY = by + bh / 2;
+          callout = '<g class="ms-callout ms-space-callout" style="--rc:' + rc + '" transform="translate(' + fx(dotX) + ',' + fx(dotY) + ') scale(' + inv.toFixed(4) + ')">' +
+            '<line x1="0" y1="0" x2="' + fx(dx) + '" y2="' + fx(dy) + '"/>' +
+            '<circle cx="0" cy="0" r="4"/>' +
+            '<rect x="' + fx(bx) + '" y="' + fx(by) + '" width="' + fx(bw) + '" height="' + bh + '" rx="5"/>' +
+            '<path d="M ' + fx(triX) + ' ' + fx(triY - 6.5) + ' L ' + fx(triX + 7) + ' ' + fx(triY + 5.5) + ' L ' + fx(triX - 7) + ' ' + fx(triY + 5.5) + ' Z"/>' +
+            '<rect x="' + fx(triX - 0.9) + '" y="' + fx(triY - 2.8) + '" width="1.8" height="4.2" fill="' + rc + '"/>' +
+            '<rect x="' + fx(triX - 0.9) + '" y="' + fx(triY + 2.4) + '" width="1.8" height="1.8" fill="' + rc + '"/>' +
+            '<text x="' + fx(bx + 24 + (bw - 26) / 2) + '" y="' + fx(by + bh / 2 + 0.5) + '">' + esc(wtxt) + '</text>' +
+            '</g>';
+        }
+        var tagBadge = hasAl && tile.isWorkface
+          ? '<g class="ms-badge" style="--rc:' + rc + '"><circle cx="' + fx(w / 2) + '" cy="' + fx(tagY) + '" r="8"/><text x="' + fx(w / 2) + '" y="' + fx(tagY) + '">' + (al.count > 99 ? '99+' : al.count) + '</text></g>'
+          : '';
+        return '<g class="ms-space-tile' + (tile.model ? ' has-model' : '') + (tile.isDistrict ? ' is-district-tile' : '') + (tile.isWorkface ? ' is-workface' : '') +
+          (hasAl ? ' has-alarm risk-' + al.worst : '') + '"' +
+          (tone ? ' style="--ms-space-tile:' + esc(tone) + (rc ? ';--rc:' + esc(rc) : '') + '"' : '') +
+          (interactive ? ' data-space="' + esc(node.id) + '" role="button" tabindex="0" aria-label="下钻至 ' + esc(label) + (hasAl ? '（' + esc(wtxt) + '）' : '') + '"' : '') +
           '><polygon points="' + tile.points.map(function (p) { return fx(p[0]) + ',' + fx(p[1]); }).join(' ') + '"/>' +
-          '<g class="ms-space-tag" transform="translate(' + fx(tile.center[0]) + ',' + fx(tile.center[1]) + ') scale(' + (1 / S.k).toFixed(4) + ')">' +
+          '<g class="ms-space-tag" transform="translate(' + fx(tile.center[0]) + ',' + fx(tile.center[1]) + ') scale(' + inv.toFixed(4) + ')">' +
           (tile.model ? '<path d="M0 0v7" aria-hidden="true"/>' : '') +
-          '<rect x="' + (-w / 2) + '" y="' + (offset - 13) + '" width="' + w + '" height="26" rx="5"/>' +
-          '<text y="' + offset + '" text-anchor="middle" dominant-baseline="central">' + esc(label) + '</text></g></g>';
+          '<rect x="' + (-w / 2) + '" y="' + tagY + '" width="' + w + '" height="' + tagHeight + '" rx="5"/>' +
+          '<text y="' + (detail ? offset - 6 : offset) + '" text-anchor="middle" dominant-baseline="central">' + esc(label) + '</text>' +
+          (detail ? '<text class="ms-space-tag__meta" y="' + (offset + 10) + '" text-anchor="middle" dominant-baseline="central">' + esc(detail) + '</text>' : '') +
+          tagBadge +
+          '</g>' + callout + '</g>';
       }).join('');
     }
 
@@ -1690,6 +2030,10 @@
       if (S.mode === 'preview') {
         if (S.nav === 'rotate') startRotate(e);
         else startPan(e);
+        return;
+      }
+      if (isDerivedMinefield()) {
+        toast('井田页面由地表层和下属水平自动汇总，不支持编辑');
         return;
       }
       if (!S.tool && S.nav === 'pan') { startPan(e); return; }
@@ -1926,7 +2270,20 @@
       if (S.mode !== 'edit') return;
       var html = '', title = '空间属性';
       var lvOpts = levels().map(function (l) { return [l.id, l.name + (l.elev ? ' (' + l.elev + ')' : '')]; });
-      if (S.sel.length > 1) {
+      if (isDerivedMinefield()) {
+        var childSummary = (activeSpace.children || []).map(function (child) {
+          var districts = child.children || [];
+          var faces = 0;
+          districts.forEach(function (district) {
+            (district.children || []).forEach(function (section) { faces += (section.children || []).length; });
+          });
+          return '<div class="ms-space-summary-row"><b>' + esc(child.name) + '</b><span>' + districts.length + ' 个采区 · ' + faces + ' 个工作面</span></div>';
+        }).join('');
+        title = '井田空间总览';
+        html = sec('自动汇总',
+          '<div class="ms-f-row full ms-prop-note">井田页面由地表层和下属水平自动汇总生成，不支持拖拽、删除或编辑组件。</div>' +
+          '<div class="ms-space-summary-list">' + (childSummary || '<div class="ms-empty">暂无下属水平</div>') + '</div>', 'summary');
+      } else if (S.sel.length > 1) {
         title = '多选（' + S.sel.length + '）';
         html = '<div class="ms-empty">已选中 ' + S.sel.length + ' 个组件<br>可整体拖拽、旋转、复制、删除</div>' +
           sec('批量设置', riskPick(-1) + fld('移动到层/水平', 'level', S.level, 'select', lvOpts, true) + fld('批量设置区域编码', 'zoneId', '', 'text', null, true), 'batch');
@@ -2044,7 +2401,7 @@
       var cnt = [0, 0, 0, 0, 0], worst = 0;
       zsCur.forEach(function (z) { cnt[z.lv]++; if (z.lv && (!worst || z.lv < worst)) worst = z.lv; });
       var now = new Date();
-      var al = S.alarms.slice().sort(function (a, b) { return a.level - b.level || new Date(b.time) - new Date(a.time); });
+      var al = currentAlarms().slice().sort(function (a, b) { return a.level - b.level || new Date(b.time) - new Date(a.time); });
       var zmap = {};
       zsAll.forEach(function (z) { zmap[z.zoneId] = z; });
       var stats = [1, 2, 3, 4].map(function (lv) {
@@ -2061,8 +2418,8 @@
         '<div class="ms-card"><div class="ms-card-h"><span>' + esc(clv.name) + ' · 态势</span><small data-ref="clock">' + fmtDate(now) + '</small></div>' +
         '<div class="ms-stats">' + stats + '</div>' +
         '<div class="ms-overall"><span>本层态势</span><span class="lv" style="background:' + (worst ? RISK[worst].color : '#10b981') + '">' + (worst ? RISK[worst].name : '安全') + '</span>' +
-        '<small style="color:var(--ms-text2)">本层区域 ' + zsCur.length + ' · 全矿报警 ' + S.alarms.length + '</small></div></div>' +
-        '<div class="ms-card" style="display:flex;flex-direction:column;min-height:0"><div class="ms-card-h">全矿实时报警（点击自动切层定位）<small>' + S.alarms.length + ' 条</small></div><div class="ms-alarm-list ms-scroll">' + list + '</div></div>';
+        '<small style="color:var(--ms-text2)">本层区域 ' + zsCur.length + ' · 当前报警 ' + al.length + '</small></div></div>' +
+        '<div class="ms-card" style="display:flex;flex-direction:column;min-height:0"><div class="ms-card-h">实时报警（点击自动定位）<small>' + al.length + ' 条</small></div><div class="ms-alarm-list ms-scroll">' + list + '</div></div>';
     }
     function openDrawer(id, emitIt) {
       S.drawerId = id;
@@ -2115,12 +2472,76 @@
       R.sim.querySelectorAll('[data-s]').forEach(function (n) { var k = n.getAttribute('data-s'); if (keep[k] != null && keep[k] !== '') n.value = keep[k]; });
     }
 
+    function activeAlarmListForBar() {
+      if (spaceReady) {
+        if (activeSpace) {
+          var sum = getSpaceAlarmSummary(activeSpace.id);
+          return sum ? sum.alarms : [];
+        }
+        var seen = {}, all = [], rootZones = {};
+        items().forEach(function (it) { if (it && it.zoneId) rootZones[it.zoneId] = 1; });
+        S.alarms.forEach(function (a) {
+          var matchRoot = !a.spaceId && a.zoneId && rootZones[a.zoneId];
+          if (matchRoot && !seen[a.id]) { seen[a.id] = 1; all.push(a); }
+        });
+        spaceRoots.forEach(function (node) {
+          var s = getSpaceAlarmSummary(node.id);
+          if (!s) return;
+          s.alarms.forEach(function (a) {
+            if (!seen[a.id]) { seen[a.id] = 1; all.push(a); }
+          });
+        });
+        return all;
+      }
+      return currentAlarms();
+    }
+
+    function renderAlarmBar() {
+      if (!R.alarmBar) return;
+      var show = S.mode === 'preview' && (!S.canvasOnly || S.hostFullscreen);
+      R.alarmBar.hidden = !show;
+      root.classList.toggle('has-alarm-bar', show);
+      if (!show) return;
+      var list = activeAlarmListForBar();
+      var cnt = [0, 0, 0, 0, 0];
+      list.forEach(function (a) {
+        var lv = clamp(Math.round(+a.level || 3), 1, 4);
+        cnt[lv]++;
+      });
+      var itemsMeta = [
+        { lv: 1, label: '重大预警' },
+        { lv: 2, label: '较大风险' },
+        { lv: 3, label: '一般预警' },
+        { lv: 4, label: '低风险预警' }
+      ];
+      R.alarmBar.innerHTML = itemsMeta.map(function (m) {
+        var c = cnt[m.lv];
+        return '<div class="ms-alarm-pill' + (c ? ' is-active' : ' is-zero') + '" style="--rc:' + RISK[m.lv].color + '">' +
+          '<i class="ms-alarm-pill__dot"></i>' +
+          '<span class="ms-alarm-pill__label">' + m.label + '</span>' +
+          '<b class="ms-alarm-pill__num">' + c + '</b>' +
+          '</div>';
+      }).join('');
+    }
+
+    function setHostFullscreen(active) {
+      var next = !!active;
+      if (S.hostFullscreen === next) return;
+      S.hostFullscreen = next;
+      root.classList.toggle('is-host-fullscreen', next);
+      renderAlarmBar();
+    }
+
     function refreshStatus() {
+      invalidateSpaceAlarmCache();
       applyClasses();
       renderOverlay();
       renderLevels();
+      renderSpaceNavigation();
+      renderAlarmBar();
       renderHud();
       renderDrawer();
+      emit('onAlarmChange');
     }
 
     /* ---------------- 工具栏 / 模式 / 主题 ---------------- */
@@ -2159,8 +2580,11 @@
       root.classList.toggle('mode-preview', m === 'preview');
       setTool(null);
       if (m === 'preview') closeDrawer();
+      invalidateSpaceAlarmCache();
+      renderAlarmBar();
       requestAnimationFrame(function () {
-        applyClasses(); renderOverlay(); renderLevels(); renderProps(); renderHud(); renderSim(); updateNavUI(); updateToolbar();
+        // Rebuild SVG groups so structure-generated components gain or lose preview drill-down targets.
+        renderScene(); renderSpaceNavigation(); renderAlarmBar(); renderProps(); renderHud(); renderSim(); updateNavUI(); updateToolbar();
         if (changed) fit(true);
       });
       if (changed) emit('onModeChange', m);
@@ -2273,7 +2697,7 @@
         case 'sim-add': {
           var z = R.sim.querySelector('[data-s="zone"]').value;
           if (!z) { toast('画布中没有绑定区域编码的组件'); break; }
-          addAlarm({ zoneId: z, level: +R.sim.querySelector('[data-s="level"]').value, type: R.sim.querySelector('[data-s="type"]').value, message: R.sim.querySelector('[data-s="msg"]').value });
+          addAlarm({ spaceId: activeSpace ? activeSpace.id : '', zoneId: z, level: +R.sim.querySelector('[data-s="level"]').value, type: R.sim.querySelector('[data-s="type"]').value, message: R.sim.querySelector('[data-s="msg"]').value });
           focusZone(z);
           break;
         }
@@ -2282,14 +2706,14 @@
           if (!zs.length) break;
           for (var i = 0; i < 3; i++) {
             var zz = zs[Math.floor(Math.random() * zs.length)];
-            addAlarm({ zoneId: zz.zoneId, level: 1 + Math.floor(Math.random() * 4), type: ALARM_TYPES[Math.floor(Math.random() * ALARM_TYPES.length)], message: '模拟报警 #' + Math.floor(Math.random() * 1000) });
+            addAlarm({ spaceId: activeSpace ? activeSpace.id : '', zoneId: zz.zoneId, level: 1 + Math.floor(Math.random() * 4), type: ALARM_TYPES[Math.floor(Math.random() * ALARM_TYPES.length)], message: '模拟报警 #' + Math.floor(Math.random() * 1000) });
           }
           break;
         }
         case 'clear-alarms': clearAlarms(); break;
         case 'drawer-close': closeDrawer(); break;
         case 'ack': {
-          var id = btn.getAttribute('data-id'), a = S.alarms.filter(function (x) { return x.id === id; })[0];
+          var id = btn.getAttribute('data-id'), a = currentAlarms().filter(function (x) { return x.id === id; })[0];
           if (a) { emit('onAlarmClear', a.raw); if (opts.autoClear !== false) removeAlarm(id); }
           break;
         }
@@ -2318,7 +2742,7 @@
       if (co) { focusZone(co.getAttribute('data-callout')); return; }
       var al = e.target.closest('[data-alarm]');
       if (al) {
-        var a = S.alarms.filter(function (x) { return x.id === al.getAttribute('data-alarm'); })[0];
+        var a = currentAlarms().filter(function (x) { return x.id === al.getAttribute('data-alarm'); })[0];
         if (a) { emit('onAlarmClick', a.raw); focusZone(a.zoneId); }
         return;
       }
@@ -2333,6 +2757,7 @@
       }
       var li = e.target.closest('.ms-lib-item');
       if (li) {
+        if (isDerivedMinefield()) { toast('井田页面不支持编辑，请进入下属空间配置'); return; }
         var tp = li.getAttribute('data-type'), pt = li.getAttribute('data-ptype');
         var cur = S.tool && (S.tool.type === tp && tp || S.tool.ptype === pt && pt);
         if (cur) setTool(null);
@@ -2371,7 +2796,7 @@
     });
     on(R.lib, 'dragstart', function (e) {
       var li = e.target.closest('.ms-lib-item');
-      if (S.mode !== 'edit' || !li) { e.preventDefault(); return; }
+      if (S.mode !== 'edit' || isDerivedMinefield() || !li) { e.preventDefault(); return; }
       S.dragType = { type: li.getAttribute('data-type'), ptype: li.getAttribute('data-ptype') };
       e.dataTransfer.setData('text/plain', S.dragType.type || S.dragType.ptype);
       e.dataTransfer.effectAllowed = 'copy';
@@ -2476,11 +2901,11 @@
       S.sel = [];
       S.cache = {};
       spaceTileCache = null;
-      applyTheme(); renderGrid(); renderScene(); renderProps(); renderHud(); renderSim(); updateNavUI();
+      applyTheme(); renderGrid(); renderScene(); renderProps(); renderAlarmBar(); renderHud(); renderSim(); updateNavUI();
       if (S.canvasOnly) fit(false);
       requestAnimationFrame(function () { fit(false); });
     }
-    function setAlarms(list) { S.alarms = (list || []).map(normAlarm); refreshStatus(); renderSim(); }
+    function setAlarms(list) { S.alarms = (list || []).map(normAlarm); S.previewCleared = true; S.dismissedPreviewIds = {}; refreshStatus(); renderSim(); }
     function addAlarm(a) {
       var n = normAlarm(a);
       S.alarms = S.alarms.filter(function (x) { return x.id !== n.id; });
@@ -2488,8 +2913,14 @@
       refreshStatus();
       return n.id;
     }
-    function removeAlarm(id) { S.alarms = S.alarms.filter(function (x) { return x.id !== String(id); }); refreshStatus(); }
-    function clearAlarms() { S.alarms = []; refreshStatus(); }
+    function removeAlarm(id) {
+      var sid = String(id);
+      S.alarms = S.alarms.filter(function (x) { return x.id !== sid; });
+      S.previewAlarms = S.previewAlarms.filter(function (x) { return x.id !== sid; });
+      S.dismissedPreviewIds[sid] = true;
+      refreshStatus();
+    }
+    function clearAlarms() { S.alarms = []; S.previewAlarms = []; S.previewCleared = true; S.dismissedPreviewIds = {}; refreshStatus(); }
     function focusZone(key) {
       var its = items().filter(function (it) { return it.zoneId === key || it.id === key; });
       if (!its.length) return false;
@@ -2539,6 +2970,7 @@
     renderScene();
     commit(true);
     renderProps();
+    renderAlarmBar();
     renderHud();
     updateNavUI();
     updateToolbar();
@@ -2553,6 +2985,18 @@
       removeAlarm: removeAlarm,
       clearAlarms: clearAlarms,
       getAlarms: function () { return S.alarms.map(function (a) { return a.raw; }); },
+      getSpaceAlarmSummary: function (id) {
+        var s = getSpaceAlarmSummary(id);
+        return s ? {
+          count: s.count,
+          ownCount: s.ownCount,
+          childCount: s.childCount,
+          worst: s.worst,
+          ownWorst: s.ownWorst,
+          childWorst: s.childWorst,
+          alarms: s.alarms.map(function (a) { return a.raw; })
+        } : null;
+      },
       setMode: setMode,
       getMode: function () { return S.mode; },
       setLevel: function (id) { setLevel(id); },
@@ -2562,6 +3006,7 @@
       setSpaceTree: setSpaceTree,
       setEntrySpace: setEntrySpace,
       getEntrySpace: resolvedEntrySpaceId,
+      setHostFullscreen: setHostFullscreen,
       reloadSpaceLayout: function () {
         if (!spaceReady) return false;
         openSpace(activeSpace ? activeSpace.id : '', true);

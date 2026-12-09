@@ -34,7 +34,14 @@ export function SpaceDialog({ widget, onClose }) {
   return (
     <div className="bi-space-dialog-layer" role="presentation">
       <section className="bi-space-dialog" role="dialog" aria-modal="true" aria-label={`${widget.style?.title || "矿山安全空间"}预览`}>
-        <iframe ref={frameRef} className="bi-space-dialog__frame" title="矿山安全空间编辑器" src={`${import.meta.env.BASE_URL}mine-space/index.html?embedded=1&v=space-labels-v3`} allowFullScreen onLoad={(event) => sendSpaceStructure(event.currentTarget)} />
+        <iframe
+          ref={frameRef}
+          className="bi-space-dialog__frame"
+          title="矿山安全空间编辑器"
+          src={`${import.meta.env.BASE_URL}mine-space/index.html?embedded=1&open=entry&v=alarm-bar-v1${widget.style?.displayMode === "flat" ? "#view=flat" : ""}`}
+          allowFullScreen
+          onLoad={(event) => sendSpaceStructure(event.currentTarget)}
+        />
       </section>
     </div>
   );

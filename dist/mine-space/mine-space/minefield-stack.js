@@ -60,7 +60,7 @@
   }
 
   /* 根据当前井田节点构建垂向叠层定义（从上到下：地表 ±0m → 一水平 → 二水平…） */
-  function buildLayerDefs(minefieldNode, alarms) {
+  function buildLayerDefs(minefieldNode, alarms, getSummary) {
     var children = Array.isArray(minefieldNode && minefieldNode.children) ? minefieldNode.children : [];
     var layers = [];
     var surfaceNode = null;
@@ -85,11 +85,12 @@
       ugIndex: -1
     });
 
-    // 2. 井下真实水平层（来自空间树）
+    // 2. 井下真实水平层（来自空间树，汇聚该水平及所有下级采区/区段/工作面预警）
     ugNodes.forEach(function (node, idx) {
       var districts = Array.isArray(node.children) ? node.children : [];
       var faceCount = countDescendants(node, 4);
-      var al = collectLayerAlarms(alarms, idx);
+      var sum = typeof getSummary === 'function' ? getSummary(node.id) : null;
+      var al = sum ? { count: sum.count, worst: sum.worst } : collectLayerAlarms(alarms, idx);
       var summary = districts.length
         ? districts.length + ' 采区' + (faceCount ? ' · ' + faceCount + ' 工作面' : '')
         : '井下水平层';
@@ -101,7 +102,7 @@
         elev: inferElev(node.name, idx),
         summary: summary,
         districts: districts,
-        risk: al.worst || (idx === 0 ? 2 : 3),
+        risk: al.worst || (sum ? 0 : (idx === 0 ? 2 : 3)),
         alarmCount: al.count,
         isMock: false,
         ugIndex: idx
@@ -174,19 +175,22 @@
     return w;
   }
 
-  function stackTag(x, y, text, cls, color) {
+  function stackTag(x, y, text, cls, color, badgeCount) {
     if (!text) return '';
     var w = Math.max(40, textW(text) + 14);
+    var badge = badgeCount
+      ? '<g class="ms-stack-tag-badge" style="--rc:' + (color || '#ef4444') + '"><circle cx="' + fx(w / 2) + '" cy="-9" r="7.5"/><text x="' + fx(w / 2) + '" y="-8.5">' + (badgeCount > 99 ? '99+' : badgeCount) + '</text></g>'
+      : '';
     return '<g class="ms-stack-tag ' + (cls || '') + '" data-tx="' + fx(x) + '" data-ty="' + fx(y) + '"' +
       (color ? ' style="--dc:' + color + '"' : '') +
       ' transform="translate(' + fx(x) + ',' + fx(y) + ')">' +
       '<rect x="' + fx(-w / 2) + '" y="-9" width="' + fx(w) + '" height="18" rx="3"/>' +
-      '<text y="0.5">' + esc(text) + '</text></g>';
+      '<text y="0.5">' + esc(text) + '</text>' + badge + '</g>';
   }
 
   function fitSurfaceLayout(iso, layer, layout, W, D, cam, mainShaft) {
     var title = iso.proj(2.8, D - 1.2, 0.4, cam);
-    var heading = stackTag(title[0], title[1], layer.name + ' · ' + layer.elev, 'is-layer-title', RISK_COLORS[layer.risk]);
+    var heading = stackTag(title[0], title[1], layer.name + ' · ' + layer.elev, 'is-layer-title', RISK_COLORS[layer.risk], layer.alarmCount || 0);
     if (!layout) return { html: heading, bounds: null };
     var w = Math.max(1, Number(layout.cols) || W), d = Math.max(1, Number(layout.rows) || D);
     var scale = Math.min((W - 2) / w, (D - 2) / d);
@@ -210,14 +214,14 @@
   }
 
   /* 渲染单层上的 2.5D 微缩矿山场景 */
-  function renderLayerContent(iso, SH, layer, W, D, cam, mainShaft, ventShaft) {
+  function renderLayerContent(iso, SH, layer, W, D, cam, mainShaft, ventShaft, getSummary) {
     var parts = [];
     var tags = [];
     var bounds = null;
 
-    function addTag(wx, wy, wz, text, cls, color) {
+    function addTag(wx, wy, wz, text, cls, color, badgeCount) {
       var lp = iso.proj(wx, wy, wz || 0, cam);
-      tags.push(stackTag(lp[0], lp[1], text, cls, color));
+      tags.push(stackTag(lp[0], lp[1], text, cls, color, badgeCount));
     }
 
     function addShape(type, x, y, w, d, h, extraCls, label) {
@@ -257,7 +261,7 @@
     var flatHtml = '';
 
     // 岩盘前角层空间名牌
-    addTag(2.8, D - 1.2, 0.4, layer.name + ' · ' + layer.elev, 'is-layer-title', RISK_COLORS[layer.risk] || null);
+    addTag(2.8, D - 1.2, 0.4, layer.name + ' · ' + layer.elev, 'is-layer-title', RISK_COLORS[layer.risk] || null, layer.alarmCount || 0);
 
     // 井下水平层：主运输大巷 + 回风大巷 + 井底车场（精确对准主立井）+ 真实采区区块
     flatHtml += addRoute([[5, mainShaft[1]], [W - 5, mainShaft[1]]], 2.0, 'section-route haul');
@@ -282,25 +286,28 @@
       var dist = districts[i];
       var dx0 = areaStartX + i * slotW + 0.8;
       var dw = Math.max(6.5, slotW - 1.6);
-      var dRisk = i === 0 ? (layer.risk || 2) : (layer.ugIndex === 0 ? 3 : 4);
+      var dSum = dist && dist.id && typeof getSummary === 'function' ? getSummary(dist.id) : null;
+      var dCount = dSum ? dSum.count : 0;
+      var dRisk = dSum && dSum.worst ? dSum.worst : (dSum ? 0 : (i === 0 ? (layer.risk || 2) : (layer.ugIndex === 0 ? 3 : 4)));
       var dCol = RISK_COLORS[dRisk] || '#3b82f6';
       var poly = [[dx0, areaY], [dx0 + dw, areaY], [dx0 + dw, areaY + areaD], [dx0, areaY + areaD]].map(function (pt) {
         var s = iso.proj(pt[0], pt[1], 0.06, cam);
         bounds = unionB(bounds, { x0: s[0], y0: s[1], x1: s[0], y1: s[1] });
         return fx(s[0]) + ',' + fx(s[1]);
       }).join(' ');
-      flatHtml += '<polygon class="ms-stack-district" style="--dc:' + dCol + '" points="' + poly + '"/>';
+      flatHtml += '<polygon class="ms-stack-district' + (dCount ? ' has-alarm' : '') + '" style="--dc:' + dCol + '" points="' + poly + '"/>';
 
       // 采区内部微缩工作面设备
+      var eqCls = dRisk ? 'risk-' + dRisk : '';
       if (i % 2 === 0) {
-        addShape('longwall', dx0 + 0.8, areaY + 1.0, Math.min(dw - 1.6, 11.5), Math.min(areaD - 2.0, 5.4), 2.4, 'risk-' + dRisk);
+        addShape('longwall', dx0 + 0.8, areaY + 1.0, Math.min(dw - 1.6, 11.5), Math.min(areaD - 2.0, 5.4), 2.4, eqCls);
       } else {
-        addShape('headingFace', dx0 + 0.8, areaY + 1.2, Math.min(dw - 1.6, 9.5), Math.min(areaD - 2.2, 4.2), 2.3, 'risk-' + dRisk);
+        addShape('headingFace', dx0 + 0.8, areaY + 1.2, Math.min(dw - 1.6, 9.5), Math.min(areaD - 2.2, 4.2), 2.3, eqCls);
       }
 
-      // 采区名称标牌（放在区块前缘）
+      // 采区名称标牌（放在区块前缘，附带汇聚预警角标）
       var lbl = String(dist.name || ('采区 ' + (i + 1)));
-      addTag(dx0 + dw / 2, areaY + areaD + 0.4, 0.2, lbl, 'is-district', dCol);
+      addTag(dx0 + dw / 2, areaY + areaD + 0.4, 0.2, lbl, 'is-district' + (dCount ? ' has-alarm' : ''), dCol, dCount);
     }
     parts.sort(function (a, b) { return a.depth - b.depth; });
     var html = flatHtml + parts.map(function (p) { return p.html; }).join('') + tags.join('');
@@ -559,8 +566,12 @@
       renderFab();
       if (!active || !mf) return;
 
-      var alarms = typeof ms.getAlarms === 'function' ? ms.getAlarms() : (opts.demoAlarms || []);
-      curLayers = buildLayerDefs(mf, alarms);
+      var showAlarms = isPreviewMode();
+      var alarms = showAlarms && typeof ms.getAlarms === 'function' ? ms.getAlarms() : [];
+      var getSummary = showAlarms && typeof ms.getSpaceAlarmSummary === 'function'
+        ? ms.getSpaceAlarmSummary
+        : function () { return { count: 0, worst: 0 }; };
+      curLayers = buildLayerDefs(mf, alarms, getSummary);
       mineNameEl.textContent = mf.name;
 
       var cam = iso.makeCam(state.yaw);
@@ -585,7 +596,7 @@
         var baseY = -z * iso.ZK * iso.T;
         var content = layer.kind === 'surface'
           ? fitSurfaceLayout(iso, layer, surfaceLayout, W, D, cam, MAIN_SHAFT)
-          : renderLayerContent(iso, SH, layer, W, D, cam, MAIN_SHAFT, VENT_SHAFT);
+          : renderLayerContent(iso, SH, layer, W, D, cam, MAIN_SHAFT, VENT_SHAFT, getSummary);
 
         // 合并当前层包围盒（平移到 baseY）
         var lb = content.bounds ? unionB(slab.bounds, content.bounds) : slab.bounds;

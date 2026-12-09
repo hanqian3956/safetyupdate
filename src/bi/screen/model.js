@@ -1,5 +1,6 @@
 import { getWidgetType } from "../widgets/registry.js";
 import { DEFAULT_THEME } from "./themes.js";
+import { layoutTab, widgetDescendants } from "./widgetLayout.js";
 
 let uidCounter = 0;
 export function uid(prefix = "w") {
@@ -32,8 +33,18 @@ export function createWidget(type, overrides = {}) {
   };
 }
 
-export function duplicateWidget(widget, offset = 24) {
-  return { ...clone(widget), id: uid("w"), x: widget.x + offset, y: widget.y + offset, locked: false };
+export function duplicateWidgets(widgets, ids, offset = 24, unlock = true) {
+  const picked = widgetDescendants(widgets, ids);
+  const newIds = new Map([...picked].map((id) => [id, uid("w")]));
+  return widgets.filter((widget) => picked.has(widget.id)).map((widget) => {
+    const parent = newIds.get(widget.parentId);
+    return {
+      ...clone(widget),
+      id: newIds.get(widget.id),
+      ...(parent ? { parentId: parent } : { x: widget.x + offset, y: widget.y + offset }),
+      locked: unlock ? false : widget.locked,
+    };
+  });
 }
 
 export function createScreen(overrides = {}) {
@@ -71,7 +82,7 @@ export function duplicateScreen(screen, name) {
     createdAt: now,
     updatedAt: now,
     publishedAt: null,
-    widgets: screen.widgets.map((widget) => ({ ...clone(widget), id: uid("w") })),
+    widgets: duplicateWidgets(screen.widgets, screen.widgets.map((widget) => widget.id), 0, false),
   };
 }
 
@@ -94,11 +105,30 @@ export function normalizeScreen(input) {
         h: Math.max(20, Number(widget.h) || h),
         locked: Boolean(widget.locked),
         hidden: Boolean(widget.hidden),
+        ...(typeof widget.parentId === "string" ? { parentId: widget.parentId, tabId: widget.tabId } : {}),
         style: { ...clone(definition.style), ...(widget.style ?? {}) },
         data: definition.binding === "none" ? null : clone(widget.data ?? definition.data),
         interaction: { linkage: true, drill: [], ...(widget.interaction ?? {}) },
       };
     });
+  const index = new Map(widgets.map((widget) => [widget.id, widget]));
+  const invalidParents = new Set(widgets.filter((widget) => {
+    if (!widget.parentId) return false;
+    const seen = new Set([widget.id]);
+    for (let current = widget; current.parentId; ) {
+      const parent = index.get(current.parentId);
+      if (parent?.type !== "layout" || seen.has(parent.id)) return true;
+      seen.add(parent.id);
+      current = parent;
+    }
+    return false;
+  }).map((widget) => widget.id));
+  for (const widget of widgets) {
+    if (invalidParents.has(widget.id)) {
+      delete widget.parentId;
+      delete widget.tabId;
+    } else if (widget.parentId) widget.tabId = layoutTab(index.get(widget.parentId), widget.tabId);
+  }
   return {
     ...base,
     ...input,

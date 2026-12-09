@@ -11355,7 +11355,6 @@ function SettingsPage({
   onBrandingChange,
   roles,
   setRoles,
-  onOpenDashboard,
 }) {
   const [selected, setSelected] = useState(initialSelected);
   const [organizations, setOrganizations] = useState(() => structuredClone(mockOrganizationTree));
@@ -11548,7 +11547,7 @@ function SettingsPage({
           ) : isDictionarySetting ? (
             <DictionaryManagement onAction={onAction} />
           ) : isBiSetting ? (
-            <BiScreenManager onOpenViewer={onOpenDashboard} />
+            <BiScreenManager />
           ) : isLowCodeSetting ? (
             <LowCodeEmbeddedWorkspace
               module={lowCodeMenu.module}
@@ -12551,7 +12550,6 @@ function App() {
                 onBrandingChange={setEnterpriseBranding}
                 roles={managedRoles}
                 setRoles={setManagedRoles}
-                onOpenDashboard={openDashboard}
               />
             ) : activeTab === "personal-center" ? (
               <PersonalCenter onAction={showNotice} roles={managedRoles} />

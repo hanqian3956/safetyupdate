@@ -1,10 +1,11 @@
 // The editable canvas: select, move, resize, marquee-select, snap, pan and zoom.
 // All geometry is in stage pixels; `view` ({ zoom, x, y }) maps the stage into the workspace.
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { stageStyle } from "../runtime/ScreenStage.jsx";
 import { getTheme } from "../screen/themes.js";
-import { WidgetBody } from "../widgets/WidgetBody.jsx";
+import { fitIntoLayout, groupWidgets, selectionRoots, topLayoutAt, widgetDescendants, widgetFrames } from "../screen/widgetLayout.js";
+import { WidgetScene } from "../widgets/WidgetScene.jsx";
 import { boundsOf, intersects, resizeBox, snapLines, snapMove } from "./geometry.js";
 
 export const WIDGET_MIME = "application/x-bi-widget";
@@ -24,10 +25,13 @@ export function CanvasEditor({ editor, view, setView, workspaceRef, onDropWidget
   const [marquee, setMarquee] = useState(null);
   const [gesture, setGesture] = useState(null);
   const [spaceHeld, setSpaceHeld] = useState(false);
+  const [dropLayoutId, setDropLayoutId] = useState(null);
+  const groups = useMemo(() => groupWidgets(screen.widgets), [screen.widgets]);
+  const frames = useMemo(() => widgetFrames(screen), [screen]);
   const drag = useRef(null);
-  const latest = useRef({ screen, selection, view, spaceHeld });
+  const latest = useRef({ screen, selection, view, spaceHeld, frames });
   useLayoutEffect(() => {
-    latest.current = { screen, selection, view, spaceHeld };
+    latest.current = { screen, selection, view, spaceHeld, frames };
   });
 
   const toStage = (event) => {
@@ -87,45 +91,50 @@ export function CanvasEditor({ editor, view, setView, workspaceRef, onDropWidget
       setGesture("pan");
       return;
     }
-    if (event.button !== 0) return;
+    if (event.button !== 0 || event.target.closest?.(".bi-layout-tab")) return;
     if (isTyping()) document.activeElement.blur();
 
     const point = toStage(event);
     const handle = event.target.closest?.("[data-handle]")?.dataset.handle;
     const itemId = event.target.closest?.("[data-widget-id]")?.dataset.widgetId;
-    const item = itemId ? current.screen.widgets.find((widget) => widget.id === itemId) : null;
+    const item = current.frames.get(itemId);
+    const alignmentScreen = { ...current.screen, widgets: [...current.frames.values()].filter((frame) => frame.clip).map(({ widget, box }) => ({ ...widget, ...box })) };
 
     if (handle && current.selection.length === 1) {
-      const widget = current.screen.widgets.find((entry) => entry.id === current.selection[0]);
-      if (!widget) return;
+      const frame = current.frames.get(current.selection[0]);
+      if (!frame || frame.locked) return;
       drag.current = {
         kind: "resize",
         handle,
-        id: widget.id,
+        id: frame.widget.id,
         point,
-        start: { x: widget.x, y: widget.y, w: widget.w, h: widget.h },
-        lines: snapLines(current.screen, [widget.id]),
+        start: frame.box,
+        origin: frame.origin,
+        lines: snapLines(alignmentScreen, widgetDescendants(current.screen.widgets, [frame.widget.id])),
         moved: false,
       };
     } else if (item && !item.locked) {
       let ids = current.selection;
       if (event.shiftKey) {
-        ids = ids.includes(item.id) ? ids.filter((id) => id !== item.id) : [...ids, item.id];
+        ids = ids.includes(item.widget.id) ? ids.filter((id) => id !== item.widget.id) : [...ids, item.widget.id];
         editor.select(ids);
-        if (!ids.includes(item.id)) return;
-      } else if (!ids.includes(item.id)) {
-        ids = [item.id];
+        if (!ids.includes(item.widget.id)) return;
+      } else if (!ids.includes(item.widget.id)) {
+        ids = [item.widget.id];
         editor.select(ids);
       }
-      const moving = current.screen.widgets.filter((widget) => ids.includes(widget.id) && !widget.locked);
+      const movable = ids.filter((id) => current.frames.get(id)?.clip && !current.frames.get(id).locked);
+      const moving = selectionRoots(current.screen.widgets, movable).map((widget) => current.frames.get(widget.id));
+      const excluded = widgetDescendants(current.screen.widgets, moving.map(({ widget }) => widget.id));
       drag.current = {
         kind: "move",
-        openSpace: item.type === "space" && !event.shiftKey,
-        widgetId: item.id,
+        openSpace: item.widget.type === "space" && !event.shiftKey,
+        widgetId: item.widget.id,
         point,
-        starts: new Map(moving.map((widget) => [widget.id, { x: widget.x, y: widget.y }])),
-        box: boundsOf(moving),
-        lines: snapLines(current.screen, moving.map((widget) => widget.id)),
+        starts: new Map(moving.map((frame) => [frame.widget.id, frame])),
+        box: boundsOf(moving.map((frame) => frame.box)),
+        excluded,
+        lines: snapLines(alignmentScreen, excluded),
         moved: false,
       };
     } else {
@@ -151,7 +160,7 @@ export function CanvasEditor({ editor, view, setView, workspaceRef, onDropWidget
     if (state.kind === "marquee") {
       const box = { x: Math.min(state.point.x, point.x), y: Math.min(state.point.y, point.y), w: Math.abs(dx), h: Math.abs(dy) };
       setMarquee(box);
-      const hit = current.screen.widgets.filter((widget) => !widget.hidden && !widget.locked && intersects(box, widget)).map((widget) => widget.id);
+      const hit = [...current.frames.values()].filter((frame) => frame.clip && !frame.locked && intersects(box, frame.clip)).map(({ widget }) => widget.id);
       editor.select([...new Set([...state.base, ...hit])]);
       return;
     }
@@ -166,6 +175,8 @@ export function CanvasEditor({ editor, view, setView, workspaceRef, onDropWidget
     const snapping = !event.altKey;
 
     if (state.kind === "move") {
+      const target = state.starts.size === 1 ? topLayoutAt(current.frames, point, state.excluded) : null;
+      setDropLayoutId(target?.widget.id ?? null);
       let guideX = null;
       let guideY = null;
       if (snapping) {
@@ -176,11 +187,12 @@ export function CanvasEditor({ editor, view, setView, workspaceRef, onDropWidget
       }
       dx = Math.round(dx);
       dy = Math.round(dy);
+      state.delta = { x: dx, y: dy };
       editor.transient((draft) => ({
         ...draft,
         widgets: draft.widgets.map((widget) => {
           const start = state.starts.get(widget.id);
-          return start ? { ...widget, x: start.x + dx, y: start.y + dy } : widget;
+          return start ? { ...widget, x: start.widget.x + dx, y: start.widget.y + dy } : widget;
         }),
       }));
       setGuides(guideX === null && guideY === null ? null : { x: guideX, y: guideY });
@@ -190,7 +202,7 @@ export function CanvasEditor({ editor, view, setView, workspaceRef, onDropWidget
     const { box, guideX, guideY } = resizeBox(state.start, state.handle, dx, dy, snapping ? state.lines : null, threshold);
     editor.transient((draft) => ({
       ...draft,
-      widgets: draft.widgets.map((widget) => (widget.id === state.id ? { ...widget, ...box } : widget)),
+      widgets: draft.widgets.map((widget) => (widget.id === state.id ? { ...widget, ...box, x: box.x - state.origin.x, y: box.y - state.origin.y } : widget)),
     }));
     setGuides(guideX === null && guideY === null ? null : { x: guideX, y: guideY });
   };
@@ -198,6 +210,14 @@ export function CanvasEditor({ editor, view, setView, workspaceRef, onDropWidget
   const finishDrag = (event) => {
     const state = drag.current;
     if (!state) return;
+    if (event.type === "pointerup" && state.kind === "move" && state.delta && state.starts.size === 1) {
+      const start = state.starts.values().next().value;
+      const { widget } = start;
+      const target = topLayoutAt(latest.current.frames, toStage(event), state.excluded);
+      const box = { ...start.box, x: start.box.x + state.delta.x, y: start.box.y + state.delta.y };
+      const placement = target ? fitIntoLayout(box, target) : widget.parentId ? { parentId: null, tabId: null, ...box } : null;
+      if (placement) editor.transient((draft) => ({ ...draft, widgets: draft.widgets.map((item) => item.id === widget.id ? { ...item, ...placement } : item) }));
+    }
     if (state.moved) editor.end();
     if (!state.moved && state.openSpace) {
       const widget = latest.current.screen.widgets.find((entry) => entry.id === state.widgetId);
@@ -207,12 +227,13 @@ export function CanvasEditor({ editor, view, setView, workspaceRef, onDropWidget
     setGuides(null);
     setMarquee(null);
     setGesture(null);
+    setDropLayoutId(null);
     if (workspaceRef.current?.hasPointerCapture(event.pointerId)) workspaceRef.current.releasePointerCapture(event.pointerId);
   };
 
   const zoom = view.zoom;
   const theme = getTheme(screen.theme);
-  const selected = screen.widgets.filter((widget) => selection.includes(widget.id) && !widget.hidden);
+  const selected = selection.map((id) => frames.get(id)).filter((frame) => frame && (frame.clip || gesture === "move")).map(({ widget, box, locked }) => ({ ...widget, ...box, locked }));
   const group = selected.length > 1 ? boundsOf(selected) : null;
   const scaled = (box) => ({ left: box.x * zoom, top: box.y * zoom, width: box.w * zoom, height: box.h * zoom });
   const cursorClass = gesture === "pan" ? "is-panning" : spaceHeld ? "is-pannable" : "";
@@ -229,12 +250,16 @@ export function CanvasEditor({ editor, view, setView, workspaceRef, onDropWidget
         if (!event.dataTransfer.types.includes(WIDGET_MIME)) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = "copy";
+        setDropLayoutId(topLayoutAt(latest.current.frames, toStage(event))?.widget.id ?? null);
       }}
+      onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDropLayoutId(null); }}
       onDrop={(event) => {
         const type = event.dataTransfer.getData(WIDGET_MIME);
         if (!type) return;
         event.preventDefault();
-        onDropWidget(type, toStage(event));
+        const point = toStage(event);
+        onDropWidget(type, point, topLayoutAt(latest.current.frames, point));
+        setDropLayoutId(null);
       }}
       onContextMenu={(event) => {
         event.preventDefault();
@@ -248,17 +273,11 @@ export function CanvasEditor({ editor, view, setView, workspaceRef, onDropWidget
           className={`bi-stage bi-stage--design ${theme.dark ? "is-dark" : "is-light"}`}
           style={{ ...stageStyle(screen), transform: `scale(${zoom})`, "--bi-zoom": zoom }}
         >
-          {screen.widgets.map((widget) =>
-            widget.hidden ? null : (
-              <div
-                key={widget.id}
-                data-widget-id={widget.locked ? undefined : widget.id}
-                className={`bi-item bi-item--${widget.type} ${widget.locked ? "is-locked" : ""}`}
-                style={{ left: widget.x, top: widget.y, width: widget.w, height: widget.h }}
-              >
-                <WidgetBody widget={widget} />
-              </div>
-            ))}
+          <WidgetScene widgets={groups.get(null) ?? []} groups={groups} dropLayoutId={dropLayoutId} onDesignTabChange={(id, tabId) => {
+            editor.select([id]);
+            const layout = frames.get(id)?.widget;
+            if (layout?.style.activeTabId !== tabId) editor.updateStyle(id, { activeTabId: tabId });
+          }} />
           {screen.widgets.length ? null : (
             <div className="bi-stage__hint">
               <b>从左侧拖入组件开始搭建</b>

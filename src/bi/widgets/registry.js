@@ -1,6 +1,8 @@
 // Catalogue of widget types: how each one binds data, what it looks like when first
 // dropped on the canvas, and which style options the designer exposes for it.
 
+import { DEFAULT_LAYOUT_TABS } from "./layoutTabs.js";
+
 const count = (label, where) => ({ field: "*", agg: "count", ...(label ? { label } : {}), ...(where ? { where } : {}) });
 const isIn = (field, ...value) => ({ field, op: "in", value });
 const range = (field, value) => ({ field, op: "range", value });
@@ -24,7 +26,7 @@ const chromeStyle = (title) => ({ title, showTitle: true, frame: "card" });
 const seriesColors = { key: "colors", label: "图表颜色", control: "colors", section: "图表", hint: "依次用于各个系列或分类，点击色块修改" };
 const paletteControls = [
   seriesColors,
-  { key: "semantic", label: "等级、状态用固定颜色", control: "switch", section: "图表", hint: "如风险等级固定为红、橙、黄、蓝，不随上面的图表颜色变化" },
+  { key: "semantic", label: "等级、状态用固定颜色", control: "switch", section: "图表", hint: "修改图表颜色时自动关闭。重新打开后，风险等级、状态优先使用固定颜色。" },
 ];
 
 export const WIDGET_GROUPS = [
@@ -104,7 +106,7 @@ export const WIDGET_TYPES = {
     size: [460, 340],
     binding: "aggregate",
     slots: { dimensions: { min: 1, max: 2, hints: ["雷达各轴", "拆分成多个系列"] }, measures: { min: 1, max: 4 } },
-    style: { ...chromeStyle("隐患类别分布"), fill: true, legend: "auto" },
+    style: { ...chromeStyle("隐患类别分布"), fill: true, legend: "auto", color: "accent" },
     data: {
       datasetId: "form_hazard",
       dimensions: [{ field: "hazardType" }],
@@ -115,7 +117,7 @@ export const WIDGET_TYPES = {
       ...chrome,
       { key: "fill", label: "区域填充", control: "switch", section: "图表" },
       { key: "legend", label: "图例", control: "select", options: [["auto", "自动"], ...LEGEND_OPTIONS], section: "图表" },
-      seriesColors,
+      { key: "color", label: "图表颜色", control: "color", section: "图表", hint: "作为整个雷达图的主题色" },
     ],
   },
   funnel: {
@@ -125,13 +127,13 @@ export const WIDGET_TYPES = {
     binding: "aggregate",
     slots: { dimensions: { min: 1, max: 1, hints: ["漏斗各层"] }, measures: { min: 1, max: 1 } },
     clickable: true,
-    style: { ...chromeStyle("任务状态漏斗"), labelInside: false, legend: "none", semantic: true },
+    style: { ...chromeStyle("任务状态漏斗"), labelInside: false, legend: "none", semantic: true, color: "accent" },
     data: { datasetId: "task_record", dimensions: [{ field: "status" }], measures: [count("任务数")], filters: [], sort: { by: "measure", order: "desc" } },
     schema: [
       ...chrome,
       { key: "labelInside", label: "标签放在内部", control: "switch", section: "图表" },
       { key: "legend", label: "图例", control: "select", options: LEGEND_OPTIONS, section: "图表" },
-      ...paletteControls,
+      { key: "color", label: "图表颜色", control: "color", section: "图表", hint: "作为所有漏斗段的主题色" },
     ],
   },
   gauge: {
@@ -347,6 +349,14 @@ export const WIDGET_TYPES = {
       { key: "title", label: "边框标题", control: "text", placeholder: "可不填", section: "边框" },
     ],
   },
+  layout: {
+    label: "布局容器",
+    group: "decor",
+    size: [900, 300],
+    binding: "none",
+    style: { title: "布局容器", showTitle: true, tabsEnabled: false, tabs: DEFAULT_LAYOUT_TABS, activeTabId: DEFAULT_LAYOUT_TABS[0].id, autoRotate: false },
+    schema: [],
+  },
   image: {
     label: "图片",
     group: "decor",
@@ -389,7 +399,7 @@ export const WIDGET_ORDER = [
   "metric", "progress",
   "rank", "table", "ticker",
   "space",
-  "title", "text", "clock", "border", "image",
+  "title", "text", "clock", "border", "layout", "image",
   "filter",
 ];
 

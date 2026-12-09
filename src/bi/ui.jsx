@@ -72,7 +72,7 @@ export function Dialog({ title, subtitle, onClose, footer, width = 520, children
   );
 }
 
-/** Dropdown menu anchored to its trigger. items: [{ label, onSelect, danger, disabled, icon } | "divider"] */
+/** Dropdown menu anchored to its trigger. items: [{ id, label, onSelect, danger, disabled, icon } | "divider"] */
 export function Menu({ trigger, items, align = "right" }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
@@ -99,7 +99,7 @@ export function Menu({ trigger, items, align = "right" }) {
               <hr key={`divider-${index}`} />
             ) : (
               <button
-                key={item.label}
+                key={item.id ?? item.label}
                 type="button"
                 role="menuitem"
                 disabled={item.disabled}

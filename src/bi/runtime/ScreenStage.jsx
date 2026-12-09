@@ -1,6 +1,7 @@
 import { Fragment, useLayoutEffect, useMemo, useState } from "react";
 import { getTheme, themeCssVariables } from "../screen/themes.js";
-import { WidgetBody } from "../widgets/WidgetBody.jsx";
+import { groupWidgets } from "../screen/widgetLayout.js";
+import { WidgetScene } from "../widgets/WidgetScene.jsx";
 import { DetailPanel } from "./DetailPanel.jsx";
 import { selectionDetail, useRuntime } from "./runtime.jsx";
 
@@ -102,6 +103,7 @@ export function ScreenStage({ screen, scale, riskAlerts = [] }) {
   const runtime = useRuntime();
   const isSafetyOverview = screen.id === "tpl-safety" || screen.name === "安全风险总览";
   const hasRiskAlerts = isSafetyOverview && riskAlerts.length > 0;
+  const groups = useMemo(() => groupWidgets(screen.widgets), [screen.widgets]);
   return (
     // The stage is scaled to fit; the selection bar and the detail panel sit beside it,
     // unscaled, so they stay readable at any size. They share the stage's theme variables.
@@ -113,20 +115,7 @@ export function ScreenStage({ screen, scale, riskAlerts = [] }) {
         className={theme.dark ? "bi-stage is-dark" : "bi-stage is-light"}
         style={{ ...stageStyle(screen), transform: `scale(${scale})`, "--bi-space-control-scale": 1 / scale }}
       >
-        {screen.widgets.map((widget) => {
-          const isRightTicker = hasRiskAlerts && widget.type === "ticker" && widget.x >= screen.width * 0.7 && widget.y < 160;
-          const style = {
-            left: widget.x,
-            top: isRightTicker ? widget.y + 136 : widget.y,
-            width: widget.w,
-            height: isRightTicker ? Math.max(160, widget.h - 136) : widget.h,
-          };
-          return widget.hidden ? null : (
-            <div key={widget.id} className={`bi-item bi-item--${widget.type}`} style={style}>
-              <WidgetBody widget={widget} />
-            </div>
-          );
-        })}
+        <WidgetScene widgets={groups.get(null) ?? []} groups={groups} riskTicker={hasRiskAlerts} screenWidth={screen.width} />
         {hasRiskAlerts ? <RiskAlertPanel alerts={riskAlerts} /> : null}
       </div>
       {runtime.interactive ? <SelectionBar screen={screen} /> : null}

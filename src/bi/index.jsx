@@ -25,12 +25,12 @@ function useDesigner() {
   return [open, element];
 }
 
-export function BiScreenManager({ onOpenViewer }) {
+export function BiScreenManager() {
   const [openDesigner, designer] = useDesigner();
   useEffect(startLiveData, []);
   return (
     <>
-      <ScreenManager onEdit={openDesigner} onOpenViewer={onOpenViewer} />
+      <ScreenManager onEdit={openDesigner} />
       {designer}
       <ToastHost />
     </>

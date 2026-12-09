@@ -127,6 +127,7 @@ export function barOption(result, style, theme, ctx = {}) {
   const horizontal = Boolean(style.horizontal);
   const multi = result.series.length > 1;
   const semantic = style.semantic !== false;
+  const colorByCategory = !multi && Boolean(style.colors?.length);
   const legend = legendPosition(style, multi);
   const fill = (color) => {
     if (!theme.dark || style.stacked) return color;
@@ -168,7 +169,8 @@ export function barOption(result, style, theme, ctx = {}) {
         tooltip: { valueFormatter: (current) => numberText(meta, current) },
         data: series.data.map((current, index) => {
           const entry = result.categories[index];
-          const color = !multi && semantic && entry.color ? entry.color : seriesColor;
+          const categoryColor = colorByCategory ? palette[index % palette.length] : seriesColor;
+          const color = !multi && semantic && entry.color ? entry.color : categoryColor;
           const faded = ctx.selectedKey !== undefined && ctx.selectedKey !== null && ctx.selectedKey !== entry.key;
           return { value: current, itemStyle: { color: fill(color), opacity: faded ? 0.28 : 1 } };
         }),
@@ -233,20 +235,34 @@ export function lineOption(result, style, theme) {
 function sliceItems(result, style, theme, ctx) {
   const palette = chartColors(theme, style);
   const semantic = style.semantic !== false;
-  return result.rows.map((row, index) => {
+  let colorIndex = 0;
+  return result.rows.flatMap((row, index) => {
+    if (!(row.values[0] > 0)) return [];
     const entry = result.categories[index];
+    const color = palette[colorIndex++ % palette.length];
     const faded = ctx.selectedKey !== undefined && ctx.selectedKey !== null && ctx.selectedKey !== row.keys[0];
-    return {
+    return [{
       name: row.labels[0],
       value: row.values[0] ?? 0,
       key: row.keys[0],
-      itemStyle: { color: (semantic && entry?.color) || palette[index % palette.length], opacity: faded ? 0.28 : 1 },
-    };
+      itemStyle: { color: (semantic && entry?.color) || color, opacity: faded ? 0.28 : 1 },
+    }];
   });
 }
 
+function pieTotalTextStyle(totalText, label, style, size) {
+  // ECharts 的百分比半径以容器短边为基准。玫瑰图的内圈更小，字号也要随之收缩。
+  const shortSide = Math.max(24, Math.min(size?.width ?? 460, size?.height ?? 284));
+  const innerDiameter = shortSide * (style.rose ? 0.24 : 0.5);
+  const valueChars = Math.max(1, Array.from(totalText).length);
+  const labelChars = Math.max(1, Array.from(label ?? "").length);
+  const valueSize = Math.max(8, Math.min(28, Math.floor(innerDiameter / (valueChars * 0.62)), Math.floor(innerDiameter * 0.46)));
+  const labelSize = Math.max(7, Math.min(12, Math.floor(valueSize * 0.48), Math.floor(innerDiameter / (labelChars * 1.15))));
+  return { valueSize, labelSize };
+}
+
 export function pieOption(result, style, theme, ctx = {}) {
-  const data = sliceItems(result, style, theme, ctx).filter((item) => item.value > 0);
+  const data = sliceItems(result, style, theme, ctx);
   if (!data.length) return emptyOption(theme);
   const meta = result.measures[0];
   const legend = style.legend ?? "right";
@@ -254,6 +270,8 @@ export function pieOption(result, style, theme, ctx = {}) {
   const centerY = legend === "top" ? "56%" : legend === "bottom" ? "45%" : "50%";
   const outer = style.labelMode && style.labelMode !== "none" ? "62%" : "76%";
   const total = data.reduce((sum, item) => sum + item.value, 0);
+  const totalText = formatNumber(total, { decimals: meta.decimals, compact: true });
+  const totalStyle = pieTotalTextStyle(totalText, meta.label, style, ctx.size);
   // The legend already names each slice, so labels only repeat the name when it is hidden.
   const named = legend === "none";
   const labelFormat = {
@@ -272,17 +290,18 @@ export function pieOption(result, style, theme, ctx = {}) {
       formatter: (name) => (name.length > 9 ? `${name.slice(0, 9)}…` : name),
     },
     title:
-      style.ring && style.showTotal && !style.rose
+      // 环形玫瑰图同样预留了中心区域，保留合计以便在两种图形间切换时配置不丢失。
+      style.ring && style.showTotal
         ? {
-            text: formatNumber(total, { decimals: meta.decimals, compact: true }),
+            text: totalText,
             subtext: meta.label,
             left: centerX,
             top: centerY === "50%" ? "middle" : centerY,
             textAlign: "center",
             textVerticalAlign: centerY === "50%" ? undefined : "middle",
             itemGap: 4,
-            textStyle: { color: theme.text, fontSize: 28, fontWeight: 600, fontFamily: FONTS.number },
-            subtextStyle: { color: theme.muted, fontSize: 12 },
+            textStyle: { color: theme.text, fontSize: totalStyle.valueSize, fontWeight: 600, fontFamily: FONTS.number },
+            subtextStyle: { color: theme.muted, fontSize: totalStyle.labelSize },
           }
         : { show: false },
     series: [
@@ -307,13 +326,17 @@ export function pieOption(result, style, theme, ctx = {}) {
 }
 
 export function funnelOption(result, style, theme, ctx = {}) {
-  const data = sliceItems(result, style, theme, ctx).filter((item) => item.value > 0);
+  const color = resolveTone(theme, style.color ?? "accent");
+  const data = sliceItems(result, style, theme, ctx).map((item) => ({
+    ...item,
+    itemStyle: { ...item.itemStyle, color },
+  }));
   if (!data.length) return emptyOption(theme);
   const meta = result.measures[0];
   const legend = style.legend ?? "none";
   const inside = Boolean(style.labelInside);
   return {
-    ...baseOption(theme, chartColors(theme, style)),
+    ...baseOption(theme, [color]),
     tooltip: tooltipOf(theme, {
       trigger: "item",
       formatter: (params) => `${params.marker}${params.name}<br/><b>${numberText(meta, params.value)}</b>`,
@@ -352,12 +375,12 @@ export function radarOption(result, style, theme) {
       title: { ...emptyOption(theme).title, text: result.categories.length ? "雷达图至少需要 3 个分类" : "当前条件下没有数据" },
     };
   }
-  const palette = chartColors(theme, style);
+  const color = resolveTone(theme, style.color ?? "accent");
   const multi = result.series.length > 1;
   const legend = legendPosition(style, multi);
   const peak = Math.max(1, ...result.series.flatMap((series) => series.data.map((current) => current ?? 0)));
   return {
-    ...baseOption(theme, palette),
+    ...baseOption(theme, [color]),
     tooltip: tooltipOf(theme, { trigger: "item" }),
     legend: legendOf(theme, legend),
     radar: {
@@ -369,23 +392,23 @@ export function radarOption(result, style, theme) {
       splitLine: { lineStyle: { color: theme.line } },
       splitArea: { areaStyle: { color: ["transparent", withAlpha(theme.text, 0.03)] } },
     },
-    series: [
-      {
-        id: "radar",
+    // Each metric is a standalone series so the configured theme colour is applied
+    // consistently to its outline, points, fill and legend.
+    series: result.series.map((series, index) => {
+      return {
+        id: `radar:${series.key}`,
         type: "radar",
+        name: series.name,
         symbolSize: 5,
-        data: result.series.map((series, index) => {
-          const color = palette[index % palette.length];
-          return {
-            name: series.name,
-            value: series.data.map((current) => current ?? 0),
-            lineStyle: { color, width: 2 },
-            itemStyle: { color },
-            areaStyle: style.fill ? { color: withAlpha(color, 0.24) } : undefined,
-          };
-        }),
-      },
-    ],
+        lineStyle: { color, width: 2 },
+        itemStyle: { color },
+        areaStyle: style.fill ? { color: withAlpha(color, 0.24 + Math.min(index, 3) * 0.04) } : undefined,
+        data: [{
+          name: series.name,
+          value: series.data.map((current) => current ?? 0),
+        }],
+      };
+    }),
   };
 }
 

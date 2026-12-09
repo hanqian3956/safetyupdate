@@ -539,17 +539,27 @@ export function SpaceWidget({ widget }) {
       window.location.origin,
     );
   }, [stackEnabled]);
+  useEffect(() => {
+    frameRef.current?.contentWindow?.postMessage(
+      { source: "workbench", type: "space-fullscreen", fullscreen },
+      window.location.origin,
+    );
+  }, [fullscreen]);
   return (
     <div ref={spaceRef} className="bi-space-widget" style={{ "--bi-space-preview-bg": SPACE_THEME_BACKGROUNDS[theme] ?? SPACE_THEME_BACKGROUNDS.sketch }}>
       <iframe
         ref={frameRef}
         className={`bi-space-widget__preview${interactive ? " is-interactive" : ""}`}
         title={`${style.title || "矿山安全空间"}预览`}
-        src={`${import.meta.env.BASE_URL}mine-space/index.html?v=space-labels-v3#canvas${interactive ? "&drill" : ""}&view=${stackEnabled ? "stack" : "flat"}`}
+        src={`${import.meta.env.BASE_URL}mine-space/index.html?v=alarm-bar-v1#canvas${interactive ? "&drill" : ""}&view=${stackEnabled ? "stack" : "flat"}`}
         onLoad={(event) => {
           sendSpaceStructure(event.currentTarget);
           event.currentTarget.contentWindow?.postMessage(
             { source: "workbench", type: "stack-mode", enabled: stackEnabled },
+            window.location.origin,
+          );
+          event.currentTarget.contentWindow?.postMessage(
+            { source: "workbench", type: "space-fullscreen", fullscreen },
             window.location.origin,
           );
         }}

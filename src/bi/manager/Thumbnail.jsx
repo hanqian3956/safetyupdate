@@ -3,6 +3,7 @@
 
 import { memo } from "react";
 import { getPalette, getTheme } from "../screen/themes.js";
+import { widgetFrames } from "../screen/widgetLayout.js";
 
 function glyph(widget, theme, palette) {
   const { type, x, y, w, h, style = {} } = widget;
@@ -114,8 +115,8 @@ export const Thumbnail = memo(function Thumbnail({ screen }) {
   return (
     <svg className="bi-thumb" viewBox={`0 0 ${screen.width} ${screen.height}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label={`${screen.name}的布局预览`}>
       <rect width={screen.width} height={screen.height} fill={screen.backgroundColor || theme.stageColor} />
-      {screen.widgets.map((widget) => {
-        if (widget.hidden) return null;
+      {[...widgetFrames(screen).values()].filter((frame) => frame.clip).map(({ widget: model, box }) => {
+        const widget = { ...model, ...box };
         const framed = !FRAMELESS.has(widget.type) && widget.style?.frame !== "none";
         return (
           <g key={widget.id}>

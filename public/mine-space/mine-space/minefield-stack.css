@@ -208,6 +208,28 @@
   stroke-opacity: 0.85;
   vector-effect: non-scaling-stroke;
 }
+.ms-stack-district.has-alarm {
+  fill: color-mix(in srgb, var(--dc, var(--ms-r1)) 28%, transparent);
+  stroke-width: 1.8;
+  stroke-opacity: 0.98;
+  animation: ms-stack-district-pulse 1.6s ease-in-out infinite;
+}
+@keyframes ms-stack-district-pulse {
+  0%, 100% { fill-opacity: 0.65; }
+  50% { fill-opacity: 1; }
+}
+.ms-stack-tag-badge circle {
+  fill: var(--rc, var(--ms-r1));
+  stroke: #ffffff;
+  stroke-width: 1.2;
+}
+.ms-stack-tag-badge text {
+  fill: #ffffff !important;
+  font-size: 9px !important;
+  font-weight: 700 !important;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
 /* 立体叠层内组件与空间名称标牌（随视图反向缩放保持清晰可读） */
 .ms-stack-tag { pointer-events: none; }
 .ms-stack-tag rect {

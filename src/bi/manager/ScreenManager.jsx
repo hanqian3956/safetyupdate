@@ -1,9 +1,8 @@
-// 设置中心「数据看板」：大屏列表，新建、编辑、发布、复制、分享、导入导出。
+// 设置中心「数据看板」：大屏列表，新建、编辑、发布、复制、分享、导出。
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import {
   Add24Regular,
-  ArrowUpload24Regular,
   DataBarVertical24Regular,
   Edit24Regular,
   MoreHorizontal24Regular,
@@ -12,9 +11,7 @@ import { formatDateTime } from "../query/format.js";
 import {
   copyScreen,
   exportScreenFile,
-  importScreenText,
   removeScreen,
-  restoreTemplates,
   saveScreen,
   setPublished,
   useScreens,
@@ -31,15 +28,13 @@ const FILTERS = [
   ["draft", "草稿"],
 ];
 
-export function ScreenManager({ onEdit, onOpenViewer }) {
+export function ScreenManager({ onEdit }) {
   const screens = useScreens();
   const [filter, setFilter] = useState("all");
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState(null);
   const [sharingId, setSharingId] = useState(null);
-  const [restoring, setRestoring] = useState(false);
   const [showDoc, setShowDoc] = useState(false);
-  const fileRef = useRef(null);
 
   const visible = screens.filter((screen) => filter === "all" || screen.status === filter);
   const counts = {
@@ -48,18 +43,6 @@ export function ScreenManager({ onEdit, onOpenViewer }) {
     draft: screens.filter((screen) => screen.status !== "published").length,
   };
   const now = Date.now();
-
-  const importFile = async (event) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    try {
-      const imported = importScreenText(await file.text());
-      notify(`已导入「${imported.name}」，保存为草稿`);
-    } catch (error) {
-      notify(error.message, "error");
-    }
-  };
 
   return (
     <section className={showDoc ? "bi-ui bi-manager has-doc" : "bi-ui bi-manager"} aria-labelledby="bi-manager-title">
@@ -73,18 +56,7 @@ export function ScreenManager({ onEdit, onOpenViewer }) {
           <p>把各应用里提交的表单、流程、任务和预警数据，拖拽搭建成可视化大屏。发布后显示在主导航「看板」里。</p>
         </div>
         <div className="bi-manager__actions">
-          <Button icon={<ArrowUpload24Regular />} onClick={() => fileRef.current?.click()}>导入配置</Button>
           <Button variant="primary" icon={<Add24Regular />} onClick={() => setCreating(true)}>新建大屏</Button>
-          <Menu
-            trigger={({ toggle, open }) => (
-              <IconButton label="更多操作" active={open} onClick={toggle}><MoreHorizontal24Regular /></IconButton>
-            )}
-            items={[
-              { label: "查看已发布的看板", onSelect: onOpenViewer },
-              { label: "恢复内置模板", onSelect: () => setRestoring(true) },
-            ]}
-          />
-          <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={importFile} />
         </div>
       </header>
 
@@ -195,19 +167,6 @@ export function ScreenManager({ onEdit, onOpenViewer }) {
             removeScreen(deleting.id);
             notify(`已删除「${deleting.name}」`);
             setDeleting(null);
-          }}
-        />
-      ) : null}
-      {restoring ? (
-        <ConfirmDialog
-          title="恢复内置模板？"
-          message="安全风险总览、设备运行态势、生产进度跟踪、应急管理看板这 4 个内置大屏会恢复成初始内容，你对它们的修改会被覆盖。其它大屏不受影响。"
-          confirmLabel="恢复"
-          onClose={() => setRestoring(false)}
-          onConfirm={() => {
-            restoreTemplates();
-            notify("已恢复 4 个内置大屏");
-            setRestoring(false);
           }}
         />
       ) : null}

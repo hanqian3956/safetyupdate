@@ -28,11 +28,16 @@ function ChartWidget({ widget }) {
   const query = useAggregate(widget);
   const onPick = useCategoryClick(widget, query);
   const selectedKey = runtime.linkage?.sourceId === widget.id ? runtime.linkage.leaf?.key : undefined;
+  const hasTitle = widget.style.showTitle !== false && widget.style.title;
+  const chartSize = {
+    width: Math.max(24, widget.w - (widget.style.frame === "none" ? 4 : 30)),
+    height: Math.max(24, widget.h - (hasTitle ? 56 : 14)),
+  };
 
   const option = useMemo(() => {
     if (!query) return null;
-    return CHART_BUILDERS[widget.type](query.result, widget.style, runtime.theme, { selectedKey });
-  }, [query, widget.type, widget.style, runtime.theme, selectedKey]);
+    return CHART_BUILDERS[widget.type](query.result, widget.style, runtime.theme, { selectedKey, size: chartSize });
+  }, [query, widget.type, widget.style, runtime.theme, selectedKey, chartSize.width, chartSize.height]);
 
   // A new style object or a different set of series means the chart must be rebuilt;
   // otherwise only values changed and ECharts can animate between them.
@@ -180,5 +185,7 @@ export const WidgetBody = memo(
     previous.widget.style === next.widget.style &&
     previous.widget.data === next.widget.data &&
     previous.widget.interaction === next.widget.interaction &&
+    previous.widget.w === next.widget.w &&
+    previous.widget.h === next.widget.h &&
     previous.widget.name === next.widget.name,
 );

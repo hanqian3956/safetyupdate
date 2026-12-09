@@ -19,7 +19,8 @@ import { DocPanel } from "../docs/DocPanel.jsx";
 import { ConfirmDialog, ShareDialog } from "../manager/dialogs.jsx";
 import { ScreenRuntime } from "../runtime/runtime.jsx";
 import { ScreenStage, useFitScale } from "../runtime/ScreenStage.jsx";
-import { createWidget, duplicateWidget } from "../screen/model.js";
+import { createWidget, duplicateWidgets } from "../screen/model.js";
+import { fitIntoLayout, selectionRoots, widgetDescendants, widgetFrames } from "../screen/widgetLayout.js";
 import { exportScreenFile, saveScreen } from "../screen/screenStore.js";
 import { Button, IconButton, Menu, notify, Switch } from "../ui.jsx";
 import { getWidgetType } from "../widgets/registry.js";
@@ -147,15 +148,19 @@ export function Designer({ screen: initialScreen, onClose }) {
   const selected = screen.widgets.filter((widget) => selection.includes(widget.id));
   const editable = selected.filter((widget) => !widget.locked);
 
-  const placeWidget = (type, center) => {
+  const placeWidget = (type, center, target) => {
     const definition = getWidgetType(type);
     if (!definition) return;
     const [w, h] = definition.size;
+    if (target) {
+      editor.addWidgets([createWidget(type, fitIntoLayout({ x: center.x - w / 2, y: center.y - h / 2, w, h }, target))]);
+      return;
+    }
     const clamp = (value, max) => Math.round(Math.max(0, Math.min(value, Math.max(0, max))));
     let x = clamp(center.x - w / 2, screen.width - w);
     let y = clamp(center.y - h / 2, screen.height - h);
     // Step aside if another widget already sits at exactly this spot.
-    while (screen.widgets.some((widget) => widget.x === x && widget.y === y)) {
+    while (screen.widgets.some((widget) => !widget.parentId && widget.x === x && widget.y === y)) {
       x += 24;
       y += 24;
     }
@@ -192,11 +197,15 @@ export function Designer({ screen: initialScreen, onClose }) {
   };
 
   const copySelection = () => {
-    if (selected.length) clipboard.current = selected;
+    if (!selected.length) return;
+    const picked = widgetDescendants(screen.widgets, selection);
+    clipboard.current = screen.widgets.filter((widget) => picked.has(widget.id));
   };
   const paste = () => {
     if (!clipboard.current.length) return;
-    const copies = clipboard.current.map((widget) => duplicateWidget(widget, 24));
+    const next = duplicateWidgets(clipboard.current, clipboard.current.map((widget) => widget.id));
+    const existing = new Set([...screen.widgets, ...next].map((widget) => widget.id));
+    const copies = next.map((widget) => widget.parentId && !existing.has(widget.parentId) ? { ...widget, parentId: null, tabId: null } : widget);
     clipboard.current = copies;
     editor.addWidgets(copies);
   };
@@ -204,13 +213,15 @@ export function Designer({ screen: initialScreen, onClose }) {
     if (editable.length) editor.removeWidgets(editable.map((widget) => widget.id));
   };
   const nudge = (dx, dy) => {
-    if (!editable.length) return;
-    editor.updateWidgets(editable.map((widget) => widget.id), (widget) => ({ ...widget, x: widget.x + dx, y: widget.y + dy }), "nudge");
+    const roots = selectionRoots(screen.widgets, editable.map((widget) => widget.id));
+    if (roots.length) editor.updateWidgets(roots.map((widget) => widget.id), (widget) => ({ ...widget, x: widget.x + dx, y: widget.y + dy }), "nudge");
   };
+
+  const selectAll = () => editor.select([...widgetFrames(screen).values()].filter((frame) => frame.clip && !frame.locked).map(({ widget }) => widget.id));
 
   const shortcuts = useRef(null);
   useEffect(() => {
-    shortcuts.current = { copySelection, paste, removeSelection, nudge, handleSave, fitView, zoomBy, screen, selected, previewing, menuOpen: Boolean(contextMenu), blocked: Boolean(datasetPreview || confirmClose || sharing) };
+    shortcuts.current = { copySelection, paste, removeSelection, nudge, selectAll, handleSave, fitView, zoomBy, screen, selected, previewing, menuOpen: Boolean(contextMenu), blocked: Boolean(datasetPreview || confirmClose || sharing) };
   });
   useEffect(() => {
     const onKeyDown = (event) => {
@@ -249,10 +260,10 @@ export function Designer({ screen: initialScreen, onClose }) {
         actions.paste();
       } else if (command && key === "d") {
         event.preventDefault();
-        if (actions.selected.length) editor.duplicateWidgets(actions.selected);
+        if (actions.selected.length) editor.duplicateWidgets(actions.screen.widgets, actions.selected.map((widget) => widget.id));
       } else if (command && key === "a") {
         event.preventDefault();
-        editor.select(actions.screen.widgets.filter((widget) => !widget.hidden && !widget.locked).map((widget) => widget.id));
+        actions.selectAll();
       } else if (command && key === "0") {
         event.preventDefault();
         actions.fitView();
@@ -291,7 +302,7 @@ export function Designer({ screen: initialScreen, onClose }) {
   const ids = selected.map((widget) => widget.id);
   const allLocked = selected.length > 0 && selected.every((widget) => widget.locked);
   const widgetMenu = [
-    { label: "复制一份", shortcut: "Ctrl D", onSelect: () => editor.duplicateWidgets(selected) },
+    { label: "复制一份", shortcut: "Ctrl D", onSelect: () => editor.duplicateWidgets(screen.widgets, ids) },
     { label: "复制", shortcut: "Ctrl C", onSelect: copySelection },
     { label: "粘贴", shortcut: "Ctrl V", disabled: !clipboard.current.length, onSelect: paste },
     "divider",
@@ -307,7 +318,7 @@ export function Designer({ screen: initialScreen, onClose }) {
   ];
   const canvasMenu = [
     { label: "粘贴", shortcut: "Ctrl V", disabled: !clipboard.current.length, onSelect: paste },
-    { label: "全选", shortcut: "Ctrl A", onSelect: () => editor.select(screen.widgets.filter((widget) => !widget.hidden && !widget.locked).map((widget) => widget.id)) },
+    { label: "全选", shortcut: "Ctrl A", onSelect: selectAll },
     { label: "适应窗口", shortcut: "Ctrl 0", onSelect: fitView },
   ];
 
@@ -356,7 +367,7 @@ export function Designer({ screen: initialScreen, onClose }) {
       </header>
 
       <div className={showDoc ? "bi-designer__main has-doc" : "bi-designer__main"}>
-        <LeftPanel editor={editor} onAdd={addAtCenter} onPreviewDataset={setDatasetPreview} />
+        <LeftPanel editor={editor} onAdd={addAtCenter} />
         <ScreenRuntime screen={screen} mode="design">
           <CanvasEditor
             editor={editor}
