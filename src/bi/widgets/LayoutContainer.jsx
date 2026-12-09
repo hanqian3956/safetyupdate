@@ -1,9 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { useRuntime } from "../runtime/runtime.jsx";
 import { layoutHeadingHeight } from "../screen/widgetLayout.js";
-import { getDefaultLayoutTab, getLayoutTabName, getLayoutTabs } from "./layoutTabs.js";
-
-const ROTATE_INTERVAL = 5000;
+import { getDefaultLayoutTab, getLayoutRotationInterval, getLayoutTabName, getLayoutTabs } from "./layoutTabs.js";
 
 export function LayoutTabStrip({ tabs, activeId, onSelect, idPrefix, panelId }) {
   const onKeyDown = (event, index) => {
@@ -57,6 +55,7 @@ export function LayoutContainer({ widget, renderChildren, onDesignTabChange, dro
   const id = useId();
   const activeId = interactive && selected ? getDefaultLayoutTab(tabs, selected) : defaultId;
   const autoRotate = interactive && style.tabsEnabled && style.autoRotate && tabs.length > 1 && !detail;
+  const rotateInterval = getLayoutRotationInterval(style.rotateSpeed);
 
   useEffect(() => {
     if (!autoRotate || hovered || focused) return;
@@ -66,9 +65,9 @@ export function LayoutContainer({ widget, renderChildren, onDesignTabChange, dro
         const index = tabs.findIndex((tab) => tab.id === getDefaultLayoutTab(tabs, previous ?? defaultId));
         return tabs[(index + 1) % tabs.length].id;
       });
-    }, ROTATE_INTERVAL);
+    }, rotateInterval);
     return () => window.clearInterval(timer);
-  }, [autoRotate, defaultId, focused, hovered, setLayoutSelection, tabs, widget.id]);
+  }, [autoRotate, defaultId, focused, hovered, rotateInterval, setLayoutSelection, tabs, widget.id]);
 
   return (
     <div

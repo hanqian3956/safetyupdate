@@ -259,7 +259,7 @@ export function RankWidget({ widget }) {
 }
 
 // Scrolls its children upward in a loop when they do not fit; stays still when they do.
-function Marquee({ active, count, secondsPerItem = 2.2, children }) {
+function Marquee({ active, count, secondsPerItem = 2.2, speed = 1, children }) {
   const viewportRef = useRef(null);
   const firstSetRef = useRef(null);
   const [overflowing, setOverflowing] = useState(false);
@@ -275,11 +275,13 @@ function Marquee({ active, count, secondsPerItem = 2.2, children }) {
     return () => observer.disconnect();
   }, [count]);
   const scrolling = active && overflowing;
+  const multiplier = Number(speed);
+  const duration = Math.max(10, count * secondsPerItem) / (multiplier === 0.5 || multiplier === 2 ? multiplier : 1);
   return (
     <div className="bi-marquee" ref={viewportRef}>
       <div
         className={scrolling ? "bi-marquee__track is-scrolling" : "bi-marquee__track"}
-        style={scrolling ? { animationDuration: `${Math.max(10, count * secondsPerItem)}s` } : undefined}
+        style={scrolling ? { animationDuration: `${duration}s` } : undefined}
       >
         <div className="bi-marquee__set" ref={firstSetRef}>{children}</div>
         {scrolling ? <div className="bi-marquee__set" aria-hidden="true">{children}</div> : null}
@@ -322,7 +324,7 @@ export function TableWidget({ widget }) {
         </div>
       ) : null}
       {rows.length ? (
-        <Marquee active={runtime.interactive && style.autoScroll} count={rows.length}>
+        <Marquee active={runtime.interactive && style.autoScroll} count={rows.length} speed={style.scrollSpeed}>
           {rows.map((row, index) => (
             <div className="bi-table__row" key={row.id} style={rowStyle}>
               {style.showIndex ? <span className="bi-table__index">{index + 1}</span> : null}
@@ -353,7 +355,7 @@ export function TickerWidget({ widget }) {
   const statusField = getField(dataset, style.statusField);
   const metaFields = (style.metaFields ?? []).map((key) => getField(dataset, key)).filter(Boolean);
   return (
-    <Marquee active={runtime.interactive && style.autoScroll} count={rows.length} secondsPerItem={3}>
+    <Marquee active={runtime.interactive && style.autoScroll} count={rows.length} secondsPerItem={3} speed={style.scrollSpeed}>
       {rows.map((row) => {
         const tagColor = tagField?.colors?.[row[tagField.key]] ?? "var(--bi-accent-2)";
         return (

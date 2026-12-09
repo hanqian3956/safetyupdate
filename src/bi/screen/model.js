@@ -38,8 +38,12 @@ export function duplicateWidgets(widgets, ids, offset = 24, unlock = true) {
   const newIds = new Map([...picked].map((id) => [id, uid("w")]));
   return widgets.filter((widget) => picked.has(widget.id)).map((widget) => {
     const parent = newIds.get(widget.parentId);
+    const copy = clone(widget);
+    if (copy.type === "filter" && Array.isArray(copy.style.targetIds)) {
+      copy.style.targetIds = copy.style.targetIds.map((id) => newIds.get(id) ?? id);
+    }
     return {
-      ...clone(widget),
+      ...copy,
       id: newIds.get(widget.id),
       ...(parent ? { parentId: parent } : { x: widget.x + offset, y: widget.y + offset }),
       locked: unlock ? false : widget.locked,
@@ -58,6 +62,7 @@ export function createScreen(overrides = {}) {
     theme: DEFAULT_THEME,
     backgroundColor: "",
     backgroundImage: "",
+    backgroundImageId: "",
     refreshInterval: 10,
     linkage: true,
     widgets: [],
@@ -135,6 +140,8 @@ export function normalizeScreen(input) {
     id: base.id,
     width: Math.max(320, Number(input.width) || base.width),
     height: Math.max(240, Number(input.height) || base.height),
+    backgroundImage: typeof input.backgroundImage === "string" ? input.backgroundImage : "",
+    backgroundImageId: typeof input.backgroundImageId === "string" ? input.backgroundImageId : "",
     // A screen always refreshes on its own; older configurations could have it switched off.
     refreshInterval: Number(input.refreshInterval) > 0 ? Number(input.refreshInterval) : base.refreshInterval,
     widgets,

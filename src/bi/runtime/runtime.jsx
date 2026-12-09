@@ -4,9 +4,11 @@
 // that is currently open.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { getDataset, getField } from "../data/datasets.js";
+import { getDataset } from "../data/datasets.js";
 import { getDataVersion, getRows } from "../data/dataStore.js";
 import { runDetail, runQuery } from "../query/engine.js";
+import { getDefaultQuarter } from "../query/quarters.js";
+import { filtersForWidget } from "../screen/filterTargets.js";
 import { getTheme } from "../screen/themes.js";
 import { widgetFrames } from "../screen/widgetLayout.js";
 import { describeFilter, describeLink, levelFilter, linkageToken, resolveLink } from "./linkage.js";
@@ -15,40 +17,13 @@ const RuntimeContext = createContext(null);
 const EMPTY = [];
 const DETAIL_LIMIT = 300;
 
-// Fields that mean the same thing in every dataset, so an on-screen filter on one applies to all.
-const SHARED_FIELDS = new Set(["department", "app", "shift", "location"]);
-
 export function useRuntime() {
   return useContext(RuntimeContext);
 }
 
-function hasValue(value) {
-  if (Array.isArray(value)) return value.length > 0;
-  if (value && typeof value === "object") return Boolean(value.start || value.end);
-  return value !== null && value !== undefined && value !== "";
-}
-
 export function defaultFilterValue(widget) {
-  return widget.style.kind === "time" ? widget.style.defaultValue ?? "" : [];
-}
-
-/** The on-screen filter widgets, as filters on one dataset. */
-function globalFiltersFor(widget, dataset, runtime) {
-  const filters = [];
-  if (widget.data?.ignoreGlobal) return filters;
-  runtime.globalFilters.forEach((entry) => {
-    if (!hasValue(entry.value)) return;
-    if (entry.kind === "time") {
-      filters.push({ field: dataset.timeField, op: "range", value: entry.value });
-    } else if (entry.kind === "department" || entry.kind === "app") {
-      if (getField(dataset, entry.kind)) filters.push({ field: entry.kind, op: "in", value: entry.value });
-    } else if (entry.kind === "field" && entry.field && getField(dataset, entry.field)) {
-      if (dataset.id === entry.datasetId || SHARED_FIELDS.has(entry.field)) {
-        filters.push({ field: entry.field, op: "in", value: entry.value });
-      }
-    }
-  });
-  return filters;
+  if (widget.style.kind === "time") return widget.style.defaultValue ?? "";
+  return widget.style.kind === "quarter" ? getDefaultQuarter(widget.style) : [];
 }
 
 /**
@@ -58,7 +33,7 @@ function globalFiltersFor(widget, dataset, runtime) {
 function scopeOf(widget, dataset, runtime) {
   const link = resolveLink(widget, dataset, runtime.linkage, runtime.now);
   const drill = (runtime.drill[widget.id] ?? EMPTY).map((level) => levelFilter(level));
-  return { link, filters: [...globalFiltersFor(widget, dataset, runtime), ...link.filters, ...drill] };
+  return { link, filters: [...filtersForWidget(widget, dataset, runtime.globalFilters), ...link.filters, ...drill] };
 }
 
 function drilledSpec(widget, stack) {
@@ -160,7 +135,7 @@ export function selectionDetail(runtime, screen) {
     title: linkage.sourceName,
     dataset,
     rows: getRows(dataset.id),
-    filters: [...(widget.data?.filters ?? EMPTY), ...globalFiltersFor(widget, dataset, runtime), ...linkage.levels.map((level) => levelFilter(level))],
+    filters: [...(widget.data?.filters ?? EMPTY), ...filtersForWidget(widget, dataset, runtime.globalFilters), ...linkage.levels.map((level) => levelFilter(level))],
     now: runtime.now,
   });
 }
@@ -220,6 +195,7 @@ export function ScreenRuntime({ screen, mode = "view", children }) {
         kind: widget.style.kind,
         datasetId: widget.style.datasetId,
         field: widget.style.field,
+        targetIds: widget.style.targetIds,
         value: interactive && filterValues[widget.id] !== undefined ? filterValues[widget.id] : defaultFilterValue(widget),
       })),
   );

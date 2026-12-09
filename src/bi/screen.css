@@ -226,6 +226,9 @@ button.bi-layout-tab:focus-visible { outline: 2px solid var(--bi-layout-accent, 
 .bi-filter__segments button:last-child { border-right: 0; }
 .bi-filter__segments button:hover { color: var(--bi-text); }
 .bi-filter__segments button.is-active { background: var(--bi-accent); color: var(--bi-stage-color); font-weight: 600; }
+.bi-filter--quarter .bi-filter__segments { min-width: 0; overflow: auto hidden; scrollbar-width: thin; }
+.bi-filter--quarter .bi-filter__segments button { flex: 1 0 auto; padding-inline: 6px; font-size: 12px; }
+.bi-filter__empty { padding-inline: 8px; align-self: center; color: var(--bi-muted); font-size: 12px; }
 .bi-filter__trigger { flex: 1; min-width: 0; height: 100%; max-height: 40px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid var(--bi-panel-border); border-radius: 3px; background: var(--bi-panel); color: var(--bi-text); }
 .bi-filter__trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bi-filter__trigger svg { flex: none; width: 12px; height: 12px; color: var(--bi-muted); }
@@ -285,6 +288,32 @@ button.bi-layout-tab:focus-visible { outline: 2px solid var(--bi-layout-accent, 
 .bi-detail__related time, .bi-detail__related small { color: var(--bi-muted); font-size: 12px; }
 .bi-detail__none, .bi-detail__empty { margin: 0; color: var(--bi-muted); }
 .bi-detail__empty { padding: 48px 20px; text-align: center; }
+
+.bi-detail--mobile { align-items: flex-end; justify-content: stretch; }
+.bi-detail--mobile .bi-detail__panel { width: 100%; height: min(86%, 100%); border-left: 0; border-top: 1px solid var(--bi-panel-border); border-radius: 16px 16px 0 0; box-shadow: 0 -14px 36px rgba(0, 0, 0, .42); animation: bi-detail-up .22s ease; }
+@keyframes bi-detail-up { from { transform: translateY(28px); opacity: 0; } }
+.bi-detail--mobile .bi-detail__panel > header { padding: 12px 14px 10px; gap: 10px; }
+.bi-detail--mobile .bi-detail__panel > header > div { min-width: 0; }
+.bi-detail--mobile .bi-detail__panel h2 { font-size: 15px; line-height: 1.35; }
+.bi-detail--mobile .bi-detail__panel h2 span { margin-left: 6px; padding: 0 6px; font-size: 11px; vertical-align: 1px; }
+.bi-detail--mobile .bi-detail__panel header p { font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
+.bi-detail--mobile .bi-detail__close { height: 26px; padding: 0 10px; font-size: 12px; }
+.bi-detail--mobile .bi-detail__conditions { padding: 8px 14px; gap: 5px 6px; font-size: 11px; }
+.bi-detail--mobile .bi-detail__conditions i { padding: 1px 7px; }
+.bi-detail--mobile .bi-detail__conditions b { flex: 1 0 100%; margin-left: 0; }
+.bi-detail__cards { flex: 1; min-height: 0; margin: 0; padding: 10px 12px 16px; overflow: auto; display: flex; flex-direction: column; gap: 10px; list-style: none; scrollbar-width: thin; scrollbar-color: var(--bi-faint) transparent; }
+.bi-detail__card { padding: 10px 12px; border: 1px solid var(--bi-line); border-left: 2px solid var(--bi-accent); border-radius: 8px; background: color-mix(in srgb, var(--bi-panel) 86%, var(--bi-stage-color)); }
+.bi-detail__card.is-open { border-color: color-mix(in srgb, var(--bi-accent) 55%, var(--bi-line)); }
+.bi-detail__card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--bi-line); }
+.bi-detail__card dl { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+.bi-detail__card dl > div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bi-detail__card dl > div.is-wide { grid-column: 1 / -1; }
+.bi-detail__card dt { color: var(--bi-muted); font-size: 11px; line-height: 1.3; }
+.bi-detail__card dd { margin: 0; color: var(--bi-text); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.bi-detail__card dd.is-number { text-align: left; font-variant-numeric: tabular-nums; }
+.bi-detail__card-related { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--bi-line); }
+.bi-detail--mobile .bi-detail__related li { padding: 6px 8px; border-radius: 5px; background: color-mix(in srgb, var(--bi-text) 4%, transparent); gap: 4px 8px; }
+.bi-detail--mobile .bi-detail__toggle:disabled { opacity: .45; cursor: default; }
 
 .bi-stage :focus-visible, .bi-selection :focus-visible, .bi-detail :focus-visible { outline: 2px solid var(--bi-accent); outline-offset: 2px; }
 

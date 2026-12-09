@@ -1,7 +1,7 @@
 // Right-hand panel of the designer: screen settings when nothing is selected, otherwise
 // the selected widget's data / style / interaction settings.
 
-import { useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   Add24Regular,
   AlignBottom24Regular,
@@ -12,12 +12,16 @@ import {
   AlignSpaceEvenlyHorizontal24Regular,
   AlignSpaceEvenlyVertical24Regular,
   AlignTop24Regular,
+  ChevronDown16Regular,
   Dismiss24Regular,
 } from "@fluentui/react-icons";
 import { getDataset, getField } from "../data/datasets.js";
 import { GRANULARITIES, TIME_PRESETS } from "../query/engine.js";
+import { getDefaultQuarter, getQuarterOptions, QUARTER_PRESETS } from "../query/quarters.js";
+import { filterDimension, isFilterTarget } from "../screen/filterTargets.js";
 import { chartColors, SCREEN_SIZES, THEMES, getTheme } from "../screen/themes.js";
 import { layoutBody, selectionRoots } from "../screen/widgetLayout.js";
+import { saveBackgroundMedia } from "../screen/backgroundMedia.js";
 import { Button, IconButton, notify, NumberInput, Switch } from "../ui.jsx";
 import { getWidgetType, resolveTone } from "../widgets/registry.js";
 import { DataPanel, DatasetSelect, Section } from "./DataPanel.jsx";
@@ -25,6 +29,7 @@ import { alignedPositions, distributedPositions } from "./geometry.js";
 import { LayoutProperties } from "./LayoutProperties.jsx";
 
 const MAX_IMAGE_BYTES = 400 * 1024;
+const MAX_BACKGROUND_IMAGE_BYTES = 50 * 1024 * 1024;
 
 function ImageControl({ value, onChange }) {
   const inputRef = useRef(null);
@@ -58,6 +63,45 @@ function ImageControl({ value, onChange }) {
         {isUpload ? <small className="bi-hint">已上传本地图片</small> : null}
       </div>
       <input ref={inputRef} type="file" accept="image/*" hidden onChange={pick} />
+    </div>
+  );
+}
+
+function BackgroundImageControl({ value, mediaId, onChange }) {
+  const inputRef = useRef(null);
+  const pick = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (file.size > MAX_BACKGROUND_IMAGE_BYTES) {
+      notify(`图片有 ${Math.ceil(file.size / 1024 / 1024)} MB，超过 50 MB 上限，请压缩后再上传`, "error");
+      return;
+    }
+    try {
+      const backgroundImageId = await saveBackgroundMedia(file);
+      onChange({ backgroundImage: "", backgroundImageId });
+      notify("背景图已上传");
+    } catch {
+      notify("背景图保存失败，请检查浏览器存储空间后重试", "error");
+    }
+  };
+  const uploaded = Boolean(mediaId);
+  return (
+    <div className="bi-imagecontrol">
+      <input
+        className="bi-input"
+        placeholder="图片地址（https://…）"
+        maxLength={2000}
+        value={uploaded ? "" : value ?? ""}
+        disabled={uploaded}
+        onChange={(event) => onChange({ backgroundImage: event.target.value, backgroundImageId: "" })}
+      />
+      <div className="bi-inline">
+        <Button onClick={() => inputRef.current?.click()}>{uploaded ? "更换图片" : "上传图片"}</Button>
+        {(value || uploaded) ? <Button onClick={() => onChange({ backgroundImage: "", backgroundImageId: "" })}>移除</Button> : null}
+        <small className="bi-hint">图片不超过 50MB，后缀不限</small>
+      </div>
+      <input ref={inputRef} type="file" hidden onChange={pick} />
     </div>
   );
 }
@@ -152,6 +196,8 @@ function StyleControl({ item, widget, theme, onChange }) {
       return (
         <select
           className="bi-input"
+          aria-label={item.label}
+          title={item.tooltip}
           value={String(value ?? "")}
           onChange={(event) => onChange(item.options.find(([id]) => String(id) === event.target.value)?.[0] ?? event.target.value)}
         >
@@ -183,11 +229,15 @@ function StyleControl({ item, widget, theme, onChange }) {
       return <ChipChoice label={item.label} options={fields.map((field) => [field.key, field.label])} value={value} onChange={onChange} />;
     case "timePresets":
       return <ChipChoice label={item.label} options={TIME_PRESETS.map((preset) => [preset.id, preset.label])} value={value} onChange={(next) => onChange(TIME_PRESETS.map((preset) => preset.id).filter((id) => next.includes(id)))} />;
-    case "timePreset": {
-      const available = TIME_PRESETS.filter((preset) => (widget.style.options ?? []).includes(preset.id));
+    case "quarterPresets":
+      return <ChipChoice label={item.label} options={QUARTER_PRESETS.map(({ id, label }) => [id, label])} value={getQuarterOptions(value).map(({ id }) => id)} onChange={(next) => onChange(getQuarterOptions(next).map(({ id }) => id))} />;
+    case "timePreset":
+    case "quarterPreset": {
+      const quarterly = item.control === "quarterPreset";
+      const available = quarterly ? getQuarterOptions(widget.style.quarterOptions) : TIME_PRESETS.filter((preset) => (widget.style.options ?? []).includes(preset.id));
       return (
-        <select className="bi-input" value={value ?? ""} onChange={(event) => onChange(event.target.value)}>
-          <option value="">不限时间</option>
+        <select className="bi-input" aria-label={item.label} value={quarterly ? getDefaultQuarter(widget.style) : value ?? ""} onChange={(event) => onChange(event.target.value)}>
+          <option value="">{quarterly ? "不限季度" : "不限时间"}</option>
           {available.map((preset) => (
             <option key={preset.id} value={preset.id}>{preset.label}</option>
           ))}
@@ -242,11 +292,62 @@ function AlignButtons({ label, onAlign, onDistribute, canDistribute }) {
   );
 }
 
+const DATA_INTERACTION_SECTION = "数据与交互";
+
+function WidgetSettingField({ item, widget, editor, theme }) {
+  return (
+    <div className={item.control === "switch" || item.control === "frame" ? "bi-field bi-field--inline" : "bi-field"}>
+      <span className="bi-field__label" title={item.tooltip}>{item.label}</span>
+      <StyleControl
+        item={item}
+        widget={widget}
+        theme={theme}
+        onChange={(value) => {
+          const patch = { [item.key]: value };
+          if (item.control === "colors") patch.semantic = false;
+          // A filter's field belongs to its dataset, and its name follows what it filters.
+          if (widget.type === "filter" && item.key === "datasetId") patch.field = "";
+          if (widget.type === "filter" && item.key === "kind") patch.label = "";
+          if (widget.type === "filter" && item.key === "quarterOptions" && !value.includes(widget.style.defaultQuarter)) patch.defaultQuarter = "";
+          editor.updateStyle(widget.id, patch, `style:${widget.id}:${item.key}`);
+        }}
+      />
+      {item.hint ? <small className="bi-field__hint">{item.hint}</small> : null}
+    </div>
+  );
+}
+
+function WidgetDataInteraction({ widget, editor }) {
+  const { screen } = editor;
+  const theme = getTheme(screen.theme);
+  const items = getWidgetType(widget.type).schema.filter((item) => item.section === DATA_INTERACTION_SECTION && (!item.when || item.when(widget.style)));
+  return (
+    <Section title={DATA_INTERACTION_SECTION}>
+      <label className="bi-field">
+        <span className="bi-field__label">数据刷新频率</span>
+        <select className="bi-input" value={String(screen.refreshInterval || 10)} onChange={(event) => editor.updateScreen({ refreshInterval: Number(event.target.value) })}>
+          <option value="5">每 5 秒</option>
+          <option value="10">每 10 秒</option>
+          <option value="30">每 30 秒</option>
+          <option value="60">每 60 秒</option>
+        </select>
+        <small className="bi-field__hint">此设置作用于整张大屏，新数据会按所选频率刷新。</small>
+      </label>
+      <div className="bi-field">
+        <Switch label="允许图表联动" checked={screen.linkage !== false} onChange={(linkage) => editor.updateScreen({ linkage })} />
+        <p className="bi-hint">关闭后，点击图表不会影响其他组件；下钻和明细查看不受影响。</p>
+      </div>
+      {items.map((item) => <WidgetSettingField key={item.key} item={item} widget={widget} editor={editor} theme={theme} />)}
+    </Section>
+  );
+}
+
 function StylePanel({ widget, editor }) {
   const definition = getWidgetType(widget.type);
   const theme = getTheme(editor.screen.theme);
   const sections = [];
   definition.schema.forEach((item) => {
+    if (item.section === DATA_INTERACTION_SECTION) return;
     if (item.when && !item.when(widget.style)) return;
     const section = sections.find((entry) => entry.title === item.section) ?? sections[sections.push({ title: item.section, items: [] }) - 1];
     section.items.push(item);
@@ -257,28 +358,10 @@ function StylePanel({ widget, editor }) {
       {widget.type === "layout" ? <LayoutProperties widget={widget} editor={editor} /> : null}
       {sections.map((section) => (
         <Section key={section.title} title={section.title}>
-          {section.items.map((item) => (
-            <div key={item.key} className={item.control === "switch" || item.control === "frame" ? "bi-field bi-field--inline" : "bi-field"}>
-              <span className="bi-field__label">{item.label}</span>
-              <StyleControl
-                item={item}
-                widget={widget}
-                theme={theme}
-                onChange={(value) => {
-                  const patch = { [item.key]: value };
-                  // 自定义色板应优先于风险等级、状态等预设语义色，和属性提示保持一致。
-                  if (item.control === "colors") patch.semantic = false;
-                  // A filter's field belongs to its dataset, and its name follows what it filters.
-                  if (widget.type === "filter" && item.key === "datasetId") patch.field = "";
-                  if (widget.type === "filter" && item.key === "kind") patch.label = "";
-                  editor.updateStyle(widget.id, patch, `style:${widget.id}:${item.key}`);
-                }}
-              />
-              {item.hint ? <small className="bi-field__hint">{item.hint}</small> : null}
-            </div>
-          ))}
+          {section.items.map((item) => <WidgetSettingField key={item.key} item={item} widget={widget} editor={editor} theme={theme} />)}
         </Section>
       ))}
+      {widget.type === "filter" ? <FilterTargets widget={widget} editor={editor} /> : null}
     </div>
   );
 }
@@ -370,6 +453,70 @@ function InteractionPanel({ widget, editor }) {
   );
 }
 
+function FilterTargets({ widget, editor }) {
+  const rootRef = useRef(null);
+  const triggerRef = useRef(null);
+  const menuId = useId();
+  const [open, setOpen] = useState(false);
+  const targets = editor.screen.widgets.flatMap((entry) => {
+    const field = filterDimension(entry, widget.style);
+    return field ? [{ widget: entry, field }] : [];
+  });
+  const available = targets.filter(({ widget }) => !widget.data.ignoreGlobal).map(({ widget }) => widget.id);
+  const selected = available.filter((id) => isFilterTarget(widget.style, id));
+  const update = (targetIds) => editor.updateStyle(widget.id, { targetIds });
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (event) => {
+      if (!rootRef.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [open]);
+
+  return (
+    <Section title="受控组件">
+      <div className="bi-targets" ref={rootRef} onKeyDown={(event) => {
+        if (event.key !== "Escape" || !open) return;
+        event.stopPropagation();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }}>
+        <button type="button" className="bi-input bi-targets__trigger" ref={triggerRef} aria-label="选择受控组件" aria-expanded={open} aria-controls={menuId} onClick={() => setOpen(!open)}>
+          <span>{selected.length ? `已选 ${selected.length} 个组件` : "请选择受控组件"}</span>
+          <ChevronDown16Regular />
+        </button>
+        {open ? (
+          <div className="bi-targets__menu" id={menuId} role="group" aria-label="受控组件选项">
+            {targets.length ? (
+              <>
+                <div className="bi-targets__actions">
+                  <button type="button" className="bi-link" onClick={() => update(null)} disabled={!available.length || !Array.isArray(widget.style.targetIds)}>全选</button>
+                  <button type="button" className="bi-link" onClick={() => update([])} disabled={!selected.length}>清空</button>
+                </div>
+                <div className="bi-targets__items">
+                  {targets.map(({ widget: target, field }) => {
+                    const name = target.style.title || target.name;
+                    const disabled = Boolean(target.data.ignoreGlobal);
+                    return (
+                      <label key={target.id} className="bi-targets__item" title={name}>
+                        <input type="checkbox" disabled={disabled} checked={selected.includes(target.id)} onChange={(event) => update(event.target.checked ? [...selected, target.id] : selected.filter((id) => id !== target.id))} />
+                        <span>{name}<small>{disabled ? "该组件已关闭筛选" : field.label}</small></span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </>
+            ) : <p className="bi-hint bi-targets__empty">没有包含该维度的组件</p>}
+          </div>
+        ) : null}
+      </div>
+      <p className="bi-hint">筛选器只影响勾选的组件。</p>
+    </Section>
+  );
+}
+
 function ScreenSettings({ editor }) {
   const { screen } = editor;
   const preset = SCREEN_SIZES.find((size) => size.width === screen.width && size.height === screen.height);
@@ -421,36 +568,14 @@ function ScreenSettings({ editor }) {
         </div>
       </Section>
       <Section title="背景">
-        <div className="bi-field bi-field--inline">
-          <span className="bi-field__label">自定义背景色</span>
-          <div className="bi-inline">
-            {screen.backgroundColor ? (
-              <input type="color" className="bi-color" value={screen.backgroundColor} aria-label="背景色" onChange={(event) => editor.updateScreen({ backgroundColor: event.target.value }, "screen:bg")} />
-            ) : null}
-            <Switch checked={Boolean(screen.backgroundColor)} onChange={(on) => editor.updateScreen({ backgroundColor: on ? getTheme(screen.theme).stageColor : "" })} />
-          </div>
-        </div>
         <div className="bi-field">
           <span className="bi-field__label">背景图</span>
-          <ImageControl value={screen.backgroundImage} onChange={(backgroundImage) => editor.updateScreen({ backgroundImage }, "screen:bgimage")} />
+          <BackgroundImageControl
+            value={screen.backgroundImage}
+            mediaId={screen.backgroundImageId}
+            onChange={(patch) => editor.updateScreen(patch, "screen:bgimage")}
+          />
         </div>
-      </Section>
-      <Section title="数据与交互">
-        <label className="bi-field">
-          <span className="bi-field__label">数据刷新频率</span>
-          <select className="bi-input" value={String(screen.refreshInterval || 10)} onChange={(event) => editor.updateScreen({ refreshInterval: Number(event.target.value) })}>
-            <option value="5">每 5 秒</option>
-            <option value="10">每 10 秒</option>
-            <option value="30">每 30 秒</option>
-            <option value="60">每 60 秒</option>
-          </select>
-          <small className="bi-field__hint">大屏按这个间隔重新取数，新提交的数据会自动出现在大屏上。</small>
-        </label>
-        <div className="bi-field bi-field--inline">
-          <span className="bi-field__label">允许图表联动</span>
-          <Switch checked={screen.linkage !== false} onChange={(linkage) => editor.updateScreen({ linkage })} />
-        </div>
-        <p className="bi-hint">关闭后，点击图表不会影响其它组件；下钻和每个组件上的「明细」不受影响。</p>
       </Section>
     </div>
   );
@@ -482,7 +607,7 @@ function MultiPanel({ widgets, editor }) {
 export function RightPanel({ editor, onPreviewDataset }) {
   const { screen, selection } = editor;
   const selected = screen.widgets.filter((widget) => selection.includes(widget.id));
-  const [tab, setTab] = useState("data");
+  const [tab, setTab] = useState(null);
 
   if (!selected.length) {
     return (
@@ -503,12 +628,15 @@ export function RightPanel({ editor, onPreviewDataset }) {
 
   const widget = selected[0];
   const definition = getWidgetType(widget.type);
+  const hasBinding = definition.binding !== "none";
+  const hasDataTab = widget.type !== "layout";
   const tabs = [
-    definition.binding !== "none" ? ["data", "数据"] : null,
+    hasDataTab ? ["data", "数据"] : null,
     ["style", "样式"],
     definition.clickable ? ["interaction", "交互"] : null,
   ].filter(Boolean);
-  const activeTab = tabs.some(([id]) => id === tab) ? tab : tabs[0][0];
+  const activeTab = tabs.some(([id]) => id === tab) ? tab : hasDataTab && hasBinding ? "data" : "style";
+  const dataInteraction = <WidgetDataInteraction widget={widget} editor={editor} />;
   return (
     <aside className="bi-side bi-side--right" aria-label={`${definition.label}设置`}>
       <div className="bi-side__title">
@@ -523,7 +651,13 @@ export function RightPanel({ editor, onPreviewDataset }) {
         ))}
       </div>
       <div className="bi-side__scroll">
-        {activeTab === "data" ? <DataPanel key={widget.id} widget={widget} editor={editor} onPreviewDataset={onPreviewDataset} /> : null}
+        {activeTab === "data" ? (
+          hasBinding ? (
+            <DataPanel key={widget.id} widget={widget} editor={editor} onPreviewDataset={onPreviewDataset}>
+              {dataInteraction}
+            </DataPanel>
+          ) : <div className="bi-form">{dataInteraction}</div>
+        ) : null}
         {activeTab === "style" ? <StylePanel key={widget.id} widget={widget} editor={editor} /> : null}
         {activeTab === "interaction" ? <InteractionPanel key={widget.id} widget={widget} editor={editor} /> : null}
       </div>

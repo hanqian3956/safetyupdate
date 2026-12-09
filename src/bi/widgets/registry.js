@@ -2,6 +2,7 @@
 // dropped on the canvas, and which style options the designer exposes for it.
 
 import { DEFAULT_LAYOUT_TABS } from "./layoutTabs.js";
+import { DEFAULT_QUARTER_OPTIONS } from "../query/quarters.js";
 
 const count = (label, where) => ({ field: "*", agg: "count", ...(label ? { label } : {}), ...(where ? { where } : {}) });
 const isIn = (field, ...value) => ({ field, op: "in", value });
@@ -21,6 +22,11 @@ const chrome = [
   { key: "frame", label: "显示背景框", control: "frame", section: "标题与背景", hint: "组件后面那层带边框的底色。关闭后，组件直接叠在大屏背景上" },
 ];
 const chromeStyle = (title) => ({ title, showTitle: true, frame: "card" });
+
+const scrollControls = [
+  { key: "autoScroll", label: "自动滚动", control: "switch", section: "滚动" },
+  { key: "scrollSpeed", label: "滚动速度", control: "select", options: [[0.5, "0.5x"], [1, "1x"], [2, "2x"]], section: "滚动", when: (style) => style.autoScroll, tooltip: "当数据超过显示区域时才有滚动效果" },
+];
 
 // style.colors: the colours a chart uses, in order. Empty means the screen theme's own set.
 const seriesColors = { key: "colors", label: "图表颜色", control: "colors", section: "图表", hint: "依次用于各个系列或分类，点击色块修改" };
@@ -232,7 +238,7 @@ export const WIDGET_TYPES = {
     group: "list",
     size: [760, 340],
     binding: "detail",
-    style: { ...chromeStyle("最新预警记录"), showHeader: true, stripe: true, autoScroll: true, rowHeight: 38, showIndex: false },
+    style: { ...chromeStyle("最新预警记录"), showHeader: true, stripe: true, autoScroll: true, scrollSpeed: 1, rowHeight: 38, showIndex: false },
     data: {
       datasetId: "alert_record",
       columns: ["triggeredAt", "content", "riskLevel", "location", "department", "status"],
@@ -246,8 +252,8 @@ export const WIDGET_TYPES = {
       { key: "showHeader", label: "显示表头", control: "switch", section: "列表" },
       { key: "showIndex", label: "显示序号", control: "switch", section: "列表" },
       { key: "stripe", label: "斑马纹", control: "switch", section: "列表" },
-      { key: "autoScroll", label: "自动滚动", control: "switch", section: "列表" },
       { key: "rowHeight", label: "行高", control: "number", min: 24, max: 80, section: "列表" },
+      ...scrollControls,
     ],
   },
   ticker: {
@@ -258,6 +264,7 @@ export const WIDGET_TYPES = {
     style: {
       ...chromeStyle("预警播报"),
       autoScroll: true,
+      scrollSpeed: 1,
       tagField: "riskLevel",
       titleField: "content",
       metaFields: ["location", "department"],
@@ -270,7 +277,7 @@ export const WIDGET_TYPES = {
       { key: "titleField", label: "标题字段", control: "field", section: "列表" },
       { key: "metaFields", label: "补充信息字段", control: "fields", section: "列表" },
       { key: "statusField", label: "状态字段", control: "field", fieldTypes: ["category"], allowEmpty: true, section: "列表" },
-      { key: "autoScroll", label: "自动滚动", control: "switch", section: "列表" },
+      ...scrollControls,
     ],
   },
   space: {
@@ -354,7 +361,7 @@ export const WIDGET_TYPES = {
     group: "decor",
     size: [900, 300],
     binding: "none",
-    style: { title: "布局容器", showTitle: true, tabsEnabled: false, tabs: DEFAULT_LAYOUT_TABS, activeTabId: DEFAULT_LAYOUT_TABS[0].id, autoRotate: false },
+    style: { title: "布局容器", showTitle: true, tabsEnabled: false, tabs: DEFAULT_LAYOUT_TABS, activeTabId: DEFAULT_LAYOUT_TABS[0].id, autoRotate: false, rotateSpeed: 1 },
     schema: [],
   },
   image: {
@@ -379,15 +386,19 @@ export const WIDGET_TYPES = {
       kind: "time",
       label: "时间范围",
       options: ["today", "last7", "last30", "last90"],
+      quarterOptions: DEFAULT_QUARTER_OPTIONS,
+      defaultQuarter: "",
       defaultValue: "last30",
       datasetId: "",
       field: "",
     },
     schema: [
-      { key: "kind", label: "筛选对象", control: "select", options: [["time", "时间范围"], ["department", "部门"], ["app", "所属应用"], ["field", "指定字段"]], section: "筛选" },
+      { key: "kind", label: "筛选对象", control: "select", options: [["time", "时间范围"], ["quarter", "季度"], ["department", "部门"], ["app", "所属应用"], ["field", "指定字段"]], section: "筛选" },
       { key: "label", label: "显示名称", control: "text", section: "筛选" },
       { key: "options", label: "可选时间范围", control: "timePresets", section: "筛选", when: (style) => style.kind === "time" },
       { key: "defaultValue", label: "默认范围", control: "timePreset", section: "筛选", when: (style) => style.kind === "time" },
+      { key: "quarterOptions", label: "可选季度范围", control: "quarterPresets", section: "筛选", when: (style) => style.kind === "quarter" },
+      { key: "defaultQuarter", label: "默认范围", control: "quarterPreset", section: "筛选", when: (style) => style.kind === "quarter" },
       { key: "datasetId", label: "数据集", control: "dataset", section: "筛选", when: (style) => style.kind === "field" },
       { key: "field", label: "字段", control: "field", fieldTypes: ["category"], datasetKey: "datasetId", section: "筛选", when: (style) => style.kind === "field" },
     ],

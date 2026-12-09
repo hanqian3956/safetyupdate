@@ -19,6 +19,7 @@ import { DocPanel } from "../docs/DocPanel.jsx";
 import { ConfirmDialog, ShareDialog } from "../manager/dialogs.jsx";
 import { ScreenRuntime } from "../runtime/runtime.jsx";
 import { ScreenStage, useFitScale } from "../runtime/ScreenStage.jsx";
+import { createMobileScreen } from "../runtime/mobileLayout.js";
 import { createWidget, duplicateWidgets } from "../screen/model.js";
 import { fitIntoLayout, selectionRoots, widgetDescendants, widgetFrames } from "../screen/widgetLayout.js";
 import { exportScreenFile, saveScreen } from "../screen/screenStore.js";
@@ -36,9 +37,28 @@ const isTyping = () => {
   return Boolean(element && (/^(INPUT|TEXTAREA|SELECT)$/.test(element.tagName) || element.isContentEditable));
 };
 
+function PhonePreview({ screen }) {
+  const phoneRef = useRef(null);
+  const [detailHost, setDetailHost] = useState(null);
+  const mobileScreen = createMobileScreen(screen, "portrait");
+  const phoneScale = useFitScale(phoneRef, mobileScreen.width, mobileScreen.height, 0, "width");
+  return (
+    <div className="bi-preview__phone bi-preview__phone--portrait" ref={phoneRef}>
+      {/* The detail sheet is pinned to the phone screen instead of the tall scrolling stage. */}
+      <div className="bi-preview__phone-overlay" ref={setDetailHost} />
+      <div className="bi-preview__phone-scroll">
+        <ScreenRuntime screen={mobileScreen} mode="view">
+          {phoneScale > 0 ? <ScreenStage screen={mobileScreen} scale={phoneScale} mobile detailHost={detailHost} /> : null}
+        </ScreenRuntime>
+      </div>
+    </div>
+  );
+}
+
 function PreviewOverlay({ screen, onClose }) {
   const hostRef = useRef(null);
-  const scale = useFitScale(hostRef, screen.width, screen.height, 0, "contain");
+  const [device, setDevice] = useState("desktop");
+  const desktopScale = useFitScale(hostRef, screen.width, screen.height, 0, "contain");
   useEffect(() => {
     const onMessage = (event) => {
       if (document.fullscreenElement || event.origin !== window.location.origin || event.data?.source !== "mine-space" || event.data?.type !== "exit-preview") return;
@@ -49,10 +69,20 @@ function PreviewOverlay({ screen, onClose }) {
     return () => window.removeEventListener("message", onMessage);
   }, [onClose]);
   return (
-    <div className="bi-preview" ref={hostRef}>
-      <ScreenRuntime screen={screen} mode="view">
-        {scale > 0 ? <ScreenStage screen={screen} scale={scale} /> : null}
-      </ScreenRuntime>
+    <div className={device === "phone" ? "bi-preview is-phone" : "bi-preview"} ref={hostRef}>
+      <div className="bi-preview__toolbar" aria-label="预览设备">
+        <div className="bi-preview__devices">
+          <button type="button" className={device === "desktop" ? "is-active" : ""} onClick={() => setDevice("desktop")}>桌面端</button>
+          <button type="button" className={device === "phone" ? "is-active" : ""} onClick={() => setDevice("phone")}>手机端</button>
+        </div>
+      </div>
+      {device === "desktop" ? (
+        <ScreenRuntime screen={screen} mode="view">
+          {desktopScale > 0 ? <ScreenStage screen={screen} scale={desktopScale} /> : null}
+        </ScreenRuntime>
+      ) : (
+        <PhonePreview screen={screen} />
+      )}
       <button type="button" className="bi-preview__close" onClick={onClose}>
         <Dismiss24Regular />
         退出预览（Esc）

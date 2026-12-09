@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { APPS, DEPARTMENTS, getDataset, getField } from "../data/datasets.js";
 import { getRows } from "../data/dataStore.js";
 import { distinctValues, TIME_PRESETS } from "../query/engine.js";
+import { getQuarterOptions, resolveQuarter } from "../query/quarters.js";
 import { defaultFilterValue, useRuntime } from "../runtime/runtime.jsx";
 
 function optionsFor(style) {
@@ -15,8 +16,8 @@ function optionsFor(style) {
   return [];
 }
 
-export function filterLabel(style) {
-  if (style.label) return style.label;
+function getFilterTypeLabel(style) {
+  if (style.kind === "quarter") return "季度";
   if (style.kind === "department") return "部门";
   if (style.kind === "app") return "所属应用";
   if (style.kind === "field") {
@@ -28,6 +29,8 @@ export function filterLabel(style) {
 export function FilterWidget({ widget }) {
   const runtime = useRuntime();
   const { style } = widget;
+  const label = typeof style.label === "string" ? style.label.trim() : "";
+  const accessibleName = label || getFilterTypeLabel(style);
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
   const active = runtime.globalFilters.find((entry) => entry.id === widget.id);
@@ -43,21 +46,25 @@ export function FilterWidget({ widget }) {
     return () => document.removeEventListener("pointerdown", close);
   }, [open]);
 
-  if (style.kind === "time") {
-    const presets = (style.options?.length ? style.options : ["last7", "last30", "last90"])
-      .map((id) => TIME_PRESETS.find((preset) => preset.id === id))
-      .filter(Boolean);
+  const quarterly = style.kind === "quarter";
+  if (style.kind === "time" || quarterly) {
+    const presets = quarterly
+      ? getQuarterOptions(style.quarterOptions).map(({ id }) => ({ id, label: resolveQuarter(id, runtime.now).label }))
+      : (style.options?.length ? style.options : ["last7", "last30", "last90"])
+        .map((id) => TIME_PRESETS.find((preset) => preset.id === id))
+        .filter(Boolean);
     return (
-      <div className="bi-filter bi-filter--segment">
-        <span className="bi-filter__label">{filterLabel(style)}</span>
-        <div className="bi-filter__segments" role="group" aria-label={filterLabel(style)}>
+      <div className={`bi-filter bi-filter--segment${quarterly ? " bi-filter--quarter" : ""}`}>
+        {label ? <span className="bi-filter__label">{label}</span> : null}
+        <div className="bi-filter__segments" role="group" aria-label={accessibleName}>
+          {!presets.length ? <span className="bi-filter__empty">未配置可选季度</span> : null}
           {presets.map((preset) => (
             <button
               key={preset.id}
               type="button"
               className={value === preset.id ? "is-active" : ""}
               aria-pressed={value === preset.id}
-              onClick={() => runtime.setFilterValue(widget.id, preset.id)}
+              onClick={() => runtime.setFilterValue(widget.id, quarterly && value === preset.id ? "" : preset.id)}
             >
               {preset.label}
             </button>
@@ -74,11 +81,12 @@ export function FilterWidget({ widget }) {
     runtime.setFilterValue(widget.id, next);
   };
   const unconfigured = style.kind === "field" && !options.length;
+  const triggerText = unconfigured ? "请先选择数据集和字段" : summary;
   return (
     <div className="bi-filter bi-filter--select" ref={rootRef}>
-      <span className="bi-filter__label">{filterLabel(style)}</span>
-      <button type="button" className="bi-filter__trigger" aria-expanded={open} onClick={() => setOpen((current) => !current)}>
-        <span>{unconfigured ? "请先选择数据集和字段" : summary}</span>
+      {label ? <span className="bi-filter__label">{label}</span> : null}
+      <button type="button" className="bi-filter__trigger" aria-label={`${accessibleName}：${triggerText}`} aria-expanded={open} onClick={() => setOpen((current) => !current)}>
+        <span>{triggerText}</span>
         <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
       </button>
       {open && !unconfigured ? (

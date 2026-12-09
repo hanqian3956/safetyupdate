@@ -3,7 +3,7 @@ import { Add16Regular, ChevronDown16Regular, Delete16Regular, ReOrderDotsVertica
 import { uid } from "../screen/model.js";
 import { Button, IconButton, Menu, notify, Switch } from "../ui.jsx";
 import { LayoutTabStrip } from "../widgets/LayoutContainer.jsx";
-import { getDefaultLayoutTab, getLayoutTabName, getLayoutTabs, moveLayoutTab } from "../widgets/layoutTabs.js";
+import { getDefaultLayoutTab, getLayoutRotationSpeed, getLayoutTabName, getLayoutTabs, LAYOUT_ROTATION_SPEEDS, moveLayoutTab } from "../widgets/layoutTabs.js";
 import { Section } from "./DataPanel.jsx";
 
 export function LayoutProperties({ widget, editor }) {
@@ -70,6 +70,14 @@ export function LayoutProperties({ widget, editor }) {
               />
             </div>
             <Switch label="自动轮播" checked={style.autoRotate} disabled={tabs.length < 2} onChange={(autoRotate) => update({ autoRotate })} />
+            {style.autoRotate ? (
+              <label className="bi-field bi-field--inline">
+                <span className="bi-field__label">轮播速度</span>
+                <select className="bi-input bi-input--narrow" value={getLayoutRotationSpeed(style.rotateSpeed)} onChange={(event) => update({ rotateSpeed: Number(event.target.value) })}>
+                  {LAYOUT_ROTATION_SPEEDS.map((speed) => <option key={speed} value={speed}>{speed}x</option>)}
+                </select>
+              </label>
+            ) : null}
             <div className="bi-layout-settings__list" aria-label="标签页顺序">
               {tabs.map((tab, index) => {
                 const name = getLayoutTabName(tab, index);

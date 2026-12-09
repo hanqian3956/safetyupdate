@@ -20,6 +20,7 @@
 import { DATASETS, getDataset, getField } from "../data/datasets.js";
 import { getDataVersion, getRows } from "../data/dataStore.js";
 import { applyFilters, OPERATORS, TIME_PRESETS } from "../query/engine.js";
+import { resolveQuarter } from "../query/quarters.js";
 import { formatDateTime } from "../query/format.js";
 
 const SHARED_FIELDS = new Set(["department", "app", "shift", "location"]);
@@ -195,7 +196,7 @@ export function describeFilter(dataset, filter, now = Date.now()) {
   if (field.type === "datetime") {
     if (op === "bucket") return `${field.label}：${filter.label ?? value?.key ?? ""}`;
     if (typeof value === "string") {
-      const preset = TIME_PRESETS.find((entry) => entry.id === value);
+      const preset = TIME_PRESETS.find((entry) => entry.id === value) ?? resolveQuarter(value, now);
       return preset ? `${field.label}：${preset.label}` : null;
     }
     if (Array.isArray(value)) return `${field.label}：${formatDateTime(value[0], "date", now)} 至 ${formatDateTime(value[1] - 1, "date", now)}`;

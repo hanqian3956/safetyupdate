@@ -3,6 +3,17 @@ export const DEFAULT_LAYOUT_TABS = [1, 2, 3].map((number) => ({
   name: `标签页${number}`,
 }));
 
+export const LAYOUT_ROTATION_SPEEDS = [0.5, 1, 2];
+const ROTATE_INTERVAL = 5000;
+
+export function getLayoutRotationSpeed(speed) {
+  return LAYOUT_ROTATION_SPEEDS.includes(speed) ? speed : 1;
+}
+
+export function getLayoutRotationInterval(speed) {
+  return ROTATE_INTERVAL / getLayoutRotationSpeed(speed);
+}
+
 export function getLayoutTabs(style) {
   if (Array.isArray(style.tabs) && style.tabs.length && style.tabs.every((tab) => typeof tab?.id === "string")) return style.tabs;
   return DEFAULT_LAYOUT_TABS;

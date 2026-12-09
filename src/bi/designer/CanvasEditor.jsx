@@ -2,7 +2,7 @@
 // All geometry is in stage pixels; `view` ({ zoom, x, y }) maps the stage into the workspace.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { stageStyle } from "../runtime/ScreenStage.jsx";
+import { stageStyle, useBackgroundImage } from "../runtime/ScreenStage.jsx";
 import { getTheme } from "../screen/themes.js";
 import { fitIntoLayout, groupWidgets, selectionRoots, topLayoutAt, widgetDescendants, widgetFrames } from "../screen/widgetLayout.js";
 import { WidgetScene } from "../widgets/WidgetScene.jsx";
@@ -26,6 +26,7 @@ export function CanvasEditor({ editor, view, setView, workspaceRef, onDropWidget
   const [gesture, setGesture] = useState(null);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [dropLayoutId, setDropLayoutId] = useState(null);
+  const backgroundImage = useBackgroundImage(screen.backgroundImage, screen.backgroundImageId);
   const groups = useMemo(() => groupWidgets(screen.widgets), [screen.widgets]);
   const frames = useMemo(() => widgetFrames(screen), [screen]);
   const drag = useRef(null);
@@ -271,7 +272,7 @@ export function CanvasEditor({ editor, view, setView, workspaceRef, onDropWidget
       <div className="bi-workspace__origin" style={{ transform: `translate(${view.x}px, ${view.y}px)` }}>
         <div
           className={`bi-stage bi-stage--design ${theme.dark ? "is-dark" : "is-light"}`}
-          style={{ ...stageStyle(screen), transform: `scale(${zoom})`, "--bi-zoom": zoom }}
+          style={{ ...stageStyle(screen, backgroundImage), transform: `scale(${zoom})`, "--bi-zoom": zoom }}
         >
           <WidgetScene widgets={groups.get(null) ?? []} groups={groups} dropLayoutId={dropLayoutId} onDesignTabChange={(id, tabId) => {
             editor.select([id]);

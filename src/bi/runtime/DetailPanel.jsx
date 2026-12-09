@@ -34,7 +34,7 @@ function RelatedList({ items, now }) {
   );
 }
 
-export function DetailPanel({ detail, onClose }) {
+export function DetailPanel({ detail, onClose, mobile = false }) {
   const { title, dataset, rows, total, conditions, at } = detail;
   const [expanded, setExpanded] = useState(null);
   const module = getModule(dataset.module);
@@ -53,7 +53,7 @@ export function DetailPanel({ detail, onClose }) {
   }, [onClose]);
 
   return (
-    <div className="bi-detail" role="dialog" aria-modal="true" aria-label={`${title}明细`}>
+    <div className={mobile ? "bi-detail bi-detail--mobile" : "bi-detail"} role="dialog" aria-modal="true" aria-label={`${title}明细`}>
       <button type="button" className="bi-detail__scrim" aria-label="关闭明细" onClick={onClose} />
       <section className="bi-detail__panel">
         <header>
@@ -72,7 +72,33 @@ export function DetailPanel({ detail, onClose }) {
             共 {total.toLocaleString("zh-CN")} 条{total > rows.length ? `，显示最近 ${rows.length} 条` : ""}
           </b>
         </div>
-        {rows.length ? (
+        {rows.length && mobile ? (
+          <ul className="bi-detail__cards">
+            {rows.map((row) => {
+              const items = related.get(row.id);
+              const open = expanded === row.id;
+              return (
+                <li key={row.id} className={open ? "bi-detail__card is-open" : "bi-detail__card"}>
+                  <div className="bi-detail__card-head">
+                    <span className="bi-detail__no">{row.id}</span>
+                    <button type="button" className="bi-detail__toggle" aria-expanded={open} disabled={!items.length} onClick={() => setExpanded(open ? null : row.id)}>
+                      关联 {items.length ? `${items.length} 条` : "无"}
+                    </button>
+                  </div>
+                  <dl>
+                    {columns.map((field) => (
+                      <div key={field.key} className={field.type === "text" ? "is-wide" : ""}>
+                        <dt>{field.label}{field.unit ? `（${field.unit}）` : ""}</dt>
+                        <dd className={field.type === "number" ? "is-number" : ""}><Cell field={field} value={row[field.key]} now={at} /></dd>
+                      </div>
+                    ))}
+                  </dl>
+                  {open ? <div className="bi-detail__card-related"><RelatedList items={items} now={at} /></div> : null}
+                </li>
+              );
+            })}
+          </ul>
+        ) : rows.length ? (
           <div className="bi-detail__scroll">
             <table>
               <thead>

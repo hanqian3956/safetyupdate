@@ -185,7 +185,7 @@ export function FilterList({ dataset, filters = [], onChange, addLabel = "添加
 
 // ---------------------------------------------------------------- aggregate binding
 
-function DropZone({ label, hint, count, max, onDropField, children }) {
+function DropZone({ label, hint, onDropField, children }) {
   const [over, setOver] = useState(false);
   return (
     <div
@@ -206,10 +206,10 @@ function DropZone({ label, hint, count, max, onDropField, children }) {
     >
       <div className="bi-slot__label">
         <b>{label}</b>
-        <small>{count} / {max}</small>
+        {hint ? <small>{hint}</small> : null}
       </div>
       {children}
-      {count < max ? <p className="bi-slot__hint">{hint ? `${hint}：` : ""}把字段拖到这里</p> : null}
+      <p className="bi-slot__hint">把字段拖到这里</p>
     </div>
   );
 }
@@ -256,8 +256,7 @@ function AggregateBinding({ widget, dataset, data, setData }) {
   const { slots } = getWidgetType(widget.type);
   const dims = data.dimensions ?? [];
   const measures = data.measures ?? [];
-  const dimMax = slots.dimensions.max;
-  const measureMax = slots.measures.max;
+  const supportsDimensions = slots.dimensions.max !== 0;
 
   const addDimension = (field) => {
     if (field.type !== "category" && field.type !== "datetime") {
@@ -265,14 +264,10 @@ function AggregateBinding({ widget, dataset, data, setData }) {
       return;
     }
     const entry = field.type === "datetime" ? { field: field.key, granularity: "day" } : { field: field.key };
-    if (dims.length < dimMax) setData({ dimensions: [...dims, entry] });
-    else if (dimMax === 1) setData({ dimensions: [entry] });
-    else notify(`这个组件最多放 ${dimMax} 个维度，请先移除一个`, "error");
+    setData({ dimensions: [...dims, entry] });
   };
   const addMeasure = (entry) => {
-    if (measures.length < measureMax) setData({ measures: [...measures, entry] });
-    else if (measureMax === 1) setData({ measures: [entry] });
-    else notify(`这个组件最多放 ${measureMax} 个指标，请先移除一个`, "error");
+    setData({ measures: [...measures, entry] });
   };
   const addField = (key, target) => {
     if (key === "*") {
@@ -282,7 +277,7 @@ function AggregateBinding({ widget, dataset, data, setData }) {
     const field = getField(dataset, key);
     if (!field) return;
     const asDimension = target ? target === "dimension" : field.type === "category" || field.type === "datetime";
-    if (asDimension && dimMax > 0) addDimension(field);
+    if (asDimension && supportsDimensions) addDimension(field);
     else addMeasure({ field: field.key, agg: field.type === "number" ? "sum" : "count" });
   };
 
@@ -315,8 +310,8 @@ function AggregateBinding({ widget, dataset, data, setData }) {
         </div>
       </Section>
       <Section title="绑定">
-        {dimMax > 0 ? (
-          <DropZone label="维度" hint={slots.dimensions.hints?.[dims.length]} count={dims.length} max={dimMax} onDropField={(key) => addField(key, "dimension")}>
+        {supportsDimensions ? (
+          <DropZone label="维度" hint={slots.dimensions.hints?.[dims.length]} onDropField={(key) => addField(key, "dimension")}>
             {dims.map((dimension, index) => {
               const field = getField(dataset, dimension.field);
               return (
@@ -349,7 +344,7 @@ function AggregateBinding({ widget, dataset, data, setData }) {
             })}
           </DropZone>
         ) : null}
-        <DropZone label="指标" hint={slots.measures.hints?.[measures.length]} count={measures.length} max={measureMax} onDropField={(key) => addField(key, "measure")}>
+        <DropZone label="指标" hint={slots.measures.hints?.[measures.length]} onDropField={(key) => addField(key, "measure")}>
           {measures.map((measure, index) => (
             <MeasureChip
               key={`${measure.field}:${index}`}
@@ -494,7 +489,7 @@ function tickerStyleFor(dataset) {
   };
 }
 
-export function DataPanel({ widget, editor, onPreviewDataset }) {
+export function DataPanel({ widget, editor, onPreviewDataset, children }) {
   const definition = getWidgetType(widget.type);
   const data = widget.data ?? {};
   const dataset = getDataset(data.datasetId);
@@ -533,12 +528,9 @@ export function DataPanel({ widget, editor, onPreviewDataset }) {
       {dataset ? (
         <Section title="筛选条件">
           <FilterList dataset={dataset} filters={data.filters ?? []} emptyText="没有筛选条件，统计全部记录。" onChange={(filters) => setData({ filters }, `filters:${widget.id}`)} />
-          <label className="bi-check">
-            <input type="checkbox" checked={Boolean(data.ignoreGlobal)} onChange={(event) => setData({ ignoreGlobal: event.target.checked })} />
-            不受大屏上的筛选器影响
-          </label>
         </Section>
       ) : null}
+      {children}
     </div>
   );
 }

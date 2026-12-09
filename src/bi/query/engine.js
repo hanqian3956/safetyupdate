@@ -2,6 +2,7 @@
 // Everything a widget shows goes through runQuery() or runDetail().
 
 import { getField } from "../data/datasets.js";
+import { resolveQuarter } from "./quarters.js";
 
 const pad = (value) => String(value).padStart(2, "0");
 const WEEKDAY_LABELS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
@@ -114,7 +115,7 @@ export function resolveTimeRange(value, now = Date.now()) {
       case "lastMonth":
         return [startOfMonth(now, -1), startOfMonth(now)];
       default:
-        return null;
+        return resolveQuarter(value, now)?.range ?? null;
     }
   }
   if (value && typeof value === "object") {

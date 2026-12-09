@@ -1,4 +1,6 @@
-import { Fragment, useLayoutEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import { loadBackgroundMedia } from "../screen/backgroundMedia.js";
 import { getTheme, themeCssVariables } from "../screen/themes.js";
 import { groupWidgets } from "../screen/widgetLayout.js";
 import { WidgetScene } from "../widgets/WidgetScene.jsx";
@@ -30,16 +32,46 @@ export function useFitScale(ref, width, height, padding = 0, mode = "contain") {
   return scale;
 }
 
-export function stageStyle(screen) {
+export function stageStyle(screen, backgroundImage = screen.backgroundImage) {
   const theme = getTheme(screen.theme);
   const style = { ...themeCssVariables(theme), width: screen.width, height: screen.height };
   if (screen.backgroundColor) style.background = screen.backgroundColor;
-  if (screen.backgroundImage) {
-    style.backgroundImage = `url("${screen.backgroundImage}")`;
+  if (backgroundImage) {
+    style.backgroundImage = `url("${backgroundImage}")`;
     style.backgroundSize = "cover";
     style.backgroundPosition = "center";
+    style.backgroundRepeat = "no-repeat";
   }
   return style;
+}
+
+/** Resolves an uploaded background from the local media store and releases its object URL. */
+export function useBackgroundImage(backgroundImage, backgroundImageId) {
+  const [resolved, setResolved] = useState(backgroundImage || "");
+  useEffect(() => {
+    let active = true;
+    let objectUrl = "";
+    if (backgroundImage) {
+      setResolved(backgroundImage);
+      return undefined;
+    }
+    if (!backgroundImageId) {
+      setResolved("");
+      return undefined;
+    }
+    loadBackgroundMedia(backgroundImageId)
+      .then((file) => {
+        if (!active) return;
+        objectUrl = file ? URL.createObjectURL(file) : "";
+        setResolved(objectUrl);
+      })
+      .catch(() => active && setResolved(""));
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [backgroundImage, backgroundImageId]);
+  return resolved;
 }
 
 // Says what is selected, how many records that is, and offers the records themselves.
@@ -98,9 +130,10 @@ function RiskAlertPanel({ alerts }) {
 }
 
 /** Read-only rendering of a screen at the given scale. Must sit inside <ScreenRuntime>. */
-export function ScreenStage({ screen, scale, riskAlerts = [] }) {
+export function ScreenStage({ screen, scale, riskAlerts = [], mobile = false, detailHost = null }) {
   const theme = getTheme(screen.theme);
   const runtime = useRuntime();
+  const backgroundImage = useBackgroundImage(screen.backgroundImage, screen.backgroundImageId);
   const isSafetyOverview = screen.id === "tpl-safety" || screen.name === "安全风险总览";
   const hasRiskAlerts = isSafetyOverview && riskAlerts.length > 0;
   const groups = useMemo(() => groupWidgets(screen.widgets), [screen.widgets]);
@@ -108,18 +141,26 @@ export function ScreenStage({ screen, scale, riskAlerts = [] }) {
     // The stage is scaled to fit; the selection bar and the detail panel sit beside it,
     // unscaled, so they stay readable at any size. They share the stage's theme variables.
     <div
-      className={theme.dark ? "bi-stage-box is-dark" : "bi-stage-box is-light"}
+      className={`${theme.dark ? "bi-stage-box is-dark" : "bi-stage-box is-light"}${mobile ? " bi-stage-box--mobile" : ""}`}
       style={{ ...themeCssVariables(theme), width: screen.width * scale, height: screen.height * scale }}
     >
       <div
-        className={theme.dark ? "bi-stage is-dark" : "bi-stage is-light"}
-        style={{ ...stageStyle(screen), transform: `scale(${scale})`, "--bi-space-control-scale": 1 / scale }}
+        className={`${theme.dark ? "bi-stage is-dark" : "bi-stage is-light"}${mobile ? " bi-stage--mobile" : ""}`}
+        style={{ ...stageStyle(screen, backgroundImage), transform: `scale(${scale})`, "--bi-space-control-scale": 1 / scale }}
       >
         <WidgetScene widgets={groups.get(null) ?? []} groups={groups} riskTicker={hasRiskAlerts} screenWidth={screen.width} />
         {hasRiskAlerts ? <RiskAlertPanel alerts={riskAlerts} /> : null}
       </div>
       {runtime.interactive ? <SelectionBar screen={screen} /> : null}
-      {runtime.detail ? <DetailPanel detail={runtime.detail} onClose={runtime.closeDetail} /> : null}
+      {runtime.detail && !(mobile && detailHost) ? <DetailPanel detail={runtime.detail} onClose={runtime.closeDetail} mobile={mobile} /> : null}
+      {runtime.detail && mobile && detailHost
+        ? createPortal(
+            <div className={theme.dark ? "bi-detail-host is-dark" : "bi-detail-host is-light"} style={themeCssVariables(theme)}>
+              <DetailPanel detail={runtime.detail} onClose={runtime.closeDetail} mobile />
+            </div>,
+            detailHost,
+          )
+        : null}
     </div>
   );
 }
