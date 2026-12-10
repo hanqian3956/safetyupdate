@@ -91,9 +91,40 @@ export function getPalette(theme, paletteId) {
   return (PALETTES[id] ?? PALETTES.mineral).colors;
 }
 
-/** The colours a chart draws with: the ones picked for it, or else the theme's. */
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+const COMPANION_TONES = [[-32, 0.57], [38, 0.48], [-73, 0.64], [81, 0.44], [142, 0.61], [-132, 0.43], [177, 0.52]];
+
+export function getChartPrimaryColor(style) {
+  const explicit = style?.color;
+  if (typeof explicit === "string" && HEX_COLOR.test(explicit)) return explicit.toLowerCase();
+  const legacy = Array.isArray(style?.colors) ? style.colors.find((value) => typeof value === "string" && HEX_COLOR.test(value)) : null;
+  return legacy?.toLowerCase() ?? "";
+}
+
+function pairedPalette(primary) {
+  const value = parseInt(primary.slice(1), 16);
+  const [r, g, b] = [(value >> 16) & 255, (value >> 8) & 255, value & 255].map((channel) => channel / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const chroma = max - min;
+  const hue = chroma < 0.05 ? 198 : 60 * (max === r ? (g - b) / chroma : max === g ? 2 + (b - r) / chroma : 4 + (r - g) / chroma);
+  const saturation = Math.min(0.78, Math.max(0.48, chroma));
+  return [primary, ...COMPANION_TONES.map(([offset, lightness]) => {
+    const angle = (hue + offset + 720) % 360 / 30;
+    const amplitude = saturation * Math.min(lightness, 1 - lightness);
+    const channel = (n) => {
+      const k = (n + angle) % 12;
+      const x = lightness - amplitude * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+      return Math.round(x * 255).toString(16).padStart(2, "0");
+    };
+    return `#${channel(0)}${channel(8)}${channel(4)}`;
+  })];
+}
+
+/** Explicit and legacy colors both resolve to one primary color and its companion colors. */
 export function chartColors(theme, style) {
-  return style?.colors?.length ? style.colors : getPalette(theme, style?.palette);
+  const primary = getChartPrimaryColor(style);
+  return primary ? pairedPalette(primary) : getPalette(theme, style?.palette);
 }
 
 export function themeCssVariables(theme) {

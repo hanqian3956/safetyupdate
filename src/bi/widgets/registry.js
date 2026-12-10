@@ -28,12 +28,9 @@ const scrollControls = [
   { key: "scrollSpeed", label: "滚动速度", control: "select", options: [[0.5, "0.5x"], [1, "1x"], [2, "2x"]], section: "滚动", when: (style) => style.autoScroll, tooltip: "当数据超过显示区域时才有滚动效果" },
 ];
 
-// style.colors: the colours a chart uses, in order. Empty means the screen theme's own set.
-const seriesColors = { key: "colors", label: "图表颜色", control: "colors", section: "图表", hint: "依次用于各个系列或分类，点击色块修改" };
-const paletteControls = [
-  seriesColors,
-  { key: "semantic", label: "等级、状态用固定颜色", control: "switch", section: "图表", hint: "修改图表颜色时自动关闭。重新打开后，风险等级、状态优先使用固定颜色。" },
-];
+const chartColor = { key: "color", label: "图表颜色", control: "chartColor", section: "图表", hint: "选择一个主色，其余系列和分类自动配色" };
+const semanticColors = { key: "semantic", label: "等级、状态用固定颜色", control: "switch", section: "图表", hint: "修改图表颜色时自动关闭。重新打开后，风险等级、状态优先使用固定颜色。" };
+const paletteControls = [chartColor, semanticColors];
 
 export const WIDGET_GROUPS = [
   { id: "chart", label: "图表" },
@@ -60,7 +57,8 @@ export const WIDGET_TYPES = {
       { key: "stacked", label: "堆叠", control: "switch", section: "图表" },
       { key: "showLabel", label: "数值标签", control: "switch", section: "图表" },
       { key: "legend", label: "图例", control: "select", options: [["auto", "自动"], ...LEGEND_OPTIONS], section: "图表" },
-      ...paletteControls,
+      { ...chartColor, hint: "未堆叠时所有柱子使用所选颜色；堆叠时按系列自动配色" },
+      semanticColors,
     ],
   },
   line: {
@@ -112,7 +110,7 @@ export const WIDGET_TYPES = {
     size: [460, 340],
     binding: "aggregate",
     slots: { dimensions: { min: 1, max: 2, hints: ["雷达各轴", "拆分成多个系列"] }, measures: { min: 1, max: 4 } },
-    style: { ...chromeStyle("隐患类别分布"), fill: true, legend: "auto", color: "accent" },
+    style: { ...chromeStyle("隐患类别分布"), fill: true, legend: "auto" },
     data: {
       datasetId: "form_hazard",
       dimensions: [{ field: "hazardType" }],
@@ -123,7 +121,7 @@ export const WIDGET_TYPES = {
       ...chrome,
       { key: "fill", label: "区域填充", control: "switch", section: "图表" },
       { key: "legend", label: "图例", control: "select", options: [["auto", "自动"], ...LEGEND_OPTIONS], section: "图表" },
-      { key: "color", label: "图表颜色", control: "color", section: "图表", hint: "作为整个雷达图的主题色" },
+      chartColor,
     ],
   },
   funnel: {
@@ -133,13 +131,13 @@ export const WIDGET_TYPES = {
     binding: "aggregate",
     slots: { dimensions: { min: 1, max: 1, hints: ["漏斗各层"] }, measures: { min: 1, max: 1 } },
     clickable: true,
-    style: { ...chromeStyle("任务状态漏斗"), labelInside: false, legend: "none", semantic: true, color: "accent" },
+    style: { ...chromeStyle("任务状态漏斗"), labelInside: false, legend: "none", semantic: true },
     data: { datasetId: "task_record", dimensions: [{ field: "status" }], measures: [count("任务数")], filters: [], sort: { by: "measure", order: "desc" } },
     schema: [
       ...chrome,
       { key: "labelInside", label: "标签放在内部", control: "switch", section: "图表" },
       { key: "legend", label: "图例", control: "select", options: LEGEND_OPTIONS, section: "图表" },
-      { key: "color", label: "图表颜色", control: "color", section: "图表", hint: "作为所有漏斗段的主题色" },
+      ...paletteControls,
     ],
   },
   gauge: {

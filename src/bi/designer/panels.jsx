@@ -19,7 +19,7 @@ import { getDataset, getField } from "../data/datasets.js";
 import { GRANULARITIES, TIME_PRESETS } from "../query/engine.js";
 import { getDefaultQuarter, getQuarterOptions, QUARTER_PRESETS } from "../query/quarters.js";
 import { filterDimension, isFilterTarget } from "../screen/filterTargets.js";
-import { chartColors, SCREEN_SIZES, THEMES, getTheme } from "../screen/themes.js";
+import { getChartPrimaryColor, getPalette, getTheme, SCREEN_SIZES, THEMES } from "../screen/themes.js";
 import { layoutBody, selectionRoots } from "../screen/widgetLayout.js";
 import { saveBackgroundMedia } from "../screen/backgroundMedia.js";
 import { Button, IconButton, notify, NumberInput, Switch } from "../ui.jsx";
@@ -110,55 +110,38 @@ const COLOR_SWATCHES = ["#3fc5d8", "#3b8eea", "#4fd39b", "#f5b547", "#f08c3a", "
 
 // One colour: 默认 (the screen theme's own colour for this part), a few ready-made colours,
 // or any colour through the browser's picker.
-function ColorControl({ value, fallback, theme, onChange }) {
-  const picked = typeof value === "string" && value.startsWith("#");
+function ColorControl({ value, fallback, defaultColor, theme, onChange }) {
+  const picked = typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
   const isDefault = !picked && (value ?? fallback) === fallback;
-  const current = resolveTone(theme, value ?? fallback);
-  return (
-    <div className="bi-colorpick">
-      <button type="button" className={isDefault ? "bi-colorpick__default is-active" : "bi-colorpick__default"} aria-pressed={isDefault} title="使用大屏主题里这个位置的默认颜色" onClick={() => onChange(fallback)}>
-        默认
-      </button>
-      {COLOR_SWATCHES.map((color) => {
-        const active = picked && value.toLowerCase() === color;
-        return (
-          <button key={color} type="button" className={active ? "bi-colorpick__swatch is-active" : "bi-colorpick__swatch"} style={{ background: color }} aria-label={`颜色 ${color}`} aria-pressed={active} title={color} onClick={() => onChange(color)} />
-        );
-      })}
-      <label className="bi-colorpick__custom" title="自定义颜色">
-        <input type="color" value={/^#[0-9a-f]{6}$/i.test(current) ? current : "#3fc5d8"} aria-label="自定义颜色" onChange={(event) => onChange(event.target.value)} />
-        自定义
-      </label>
-    </div>
-  );
-}
-
-// The colours a chart uses, in order. Each one opens the browser's colour picker.
-function SeriesColorsControl({ value, widget, theme, onChange }) {
-  const custom = Array.isArray(value) && value.length > 0;
-  const colors = chartColors(theme, widget.style).slice(0, 8);
-  const updateColor = (index, color) => {
-    if (color === colors[index]) return;
-    onChange(colors.map((entry, position) => (position === index ? color : entry)));
+  const current = picked ? value.toLowerCase() : defaultColor ?? resolveTone(theme, value ?? fallback);
+  const updateCustom = (color) => {
+    if (color !== current) onChange(color);
   };
   return (
-    <div className="bi-seriescolors">
-      <div>
-        {colors.map((color, index) => (
-          <input
-            key={index}
-            type="color"
-            className="bi-color"
-            value={color}
-            aria-label={`第 ${index + 1} 个颜色`}
-            onChange={(event) => updateColor(index, event.currentTarget.value)}
-          />
-        ))}
+    <div className="bi-colorpick">
+      <div className="bi-colorpick__choices">
+        <button type="button" className={isDefault ? "bi-colorpick__default is-active" : "bi-colorpick__default"} aria-pressed={isDefault} title="恢复主题默认颜色" onClick={() => onChange(fallback)}>
+          默认
+        </button>
+        {COLOR_SWATCHES.map((color) => {
+          const active = picked && current === color;
+          return (
+            <button key={color} type="button" className={active ? "bi-colorpick__swatch is-active" : "bi-colorpick__swatch"} style={{ background: color }} aria-label={`颜色 ${color}`} aria-pressed={active} title={color} onClick={() => onChange(color)} />
+          );
+        })}
       </div>
-      <small className="bi-hint">
-        {custom ? "已自定义" : "默认颜色，随大屏主题变化"}
-        {custom ? <button type="button" className="bi-link" onClick={() => onChange([])}>恢复默认</button> : null}
-      </small>
+      <label className="bi-colorpick__custom" title="自定义颜色">
+        <input
+          type="color"
+          value={/^#[0-9a-f]{6}$/i.test(current) ? current : COLOR_SWATCHES[0]}
+          aria-label="自定义颜色"
+          onInput={(event) => updateCustom(event.currentTarget.value)}
+          onChange={(event) => {
+            if (event.nativeEvent.type === "change") updateCustom(event.currentTarget.value);
+          }}
+        />
+        自定义
+      </label>
     </div>
   );
 }
@@ -208,8 +191,8 @@ function StyleControl({ item, widget, theme, onChange }) {
       );
     case "frame":
       return <Switch checked={(value ?? "card") !== "none"} onChange={(on) => onChange(on ? "card" : "none")} />;
-    case "colors":
-      return <SeriesColorsControl value={value} widget={widget} theme={theme} onChange={onChange} />;
+    case "chartColor":
+      return <ColorControl value={getChartPrimaryColor(widget.style)} fallback="" defaultColor={getPalette(theme, widget.style.palette)[0]} theme={theme} onChange={onChange} />;
     case "color":
       return <ColorControl value={value} fallback={getWidgetType(widget.type).style[item.key]} theme={theme} onChange={onChange} />;
     case "image":
@@ -304,7 +287,11 @@ function WidgetSettingField({ item, widget, editor, theme }) {
         theme={theme}
         onChange={(value) => {
           const patch = { [item.key]: value };
-          if (item.control === "colors") patch.semantic = false;
+          if (item.control === "chartColor") {
+            patch.colors = undefined;
+            patch.palette = undefined;
+            if (value && "semantic" in widget.style) patch.semantic = false;
+          }
           // A filter's field belongs to its dataset, and its name follows what it filters.
           if (widget.type === "filter" && item.key === "datasetId") patch.field = "";
           if (widget.type === "filter" && item.key === "kind") patch.label = "";

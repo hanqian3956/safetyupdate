@@ -3,7 +3,7 @@
 
 import { graphic } from "echarts/core";
 import { formatNumber } from "../query/format.js";
-import { chartColors, FONTS, withAlpha } from "../screen/themes.js";
+import { chartColors, FONTS, getChartPrimaryColor, withAlpha } from "../screen/themes.js";
 import { resolveTone } from "./registry.js";
 
 const numberText = (meta, value, compact = false) => {
@@ -123,11 +123,11 @@ function emptyOption(theme) {
 
 export function barOption(result, style, theme, ctx = {}) {
   if (!result.categories.length) return emptyOption(theme);
-  const palette = chartColors(theme, style);
+  const primary = !style.stacked && getChartPrimaryColor(style);
+  const palette = primary ? [primary] : chartColors(theme, style);
   const horizontal = Boolean(style.horizontal);
   const multi = result.series.length > 1;
   const semantic = style.semantic !== false;
-  const colorByCategory = !multi && Boolean(style.colors?.length);
   const legend = legendPosition(style, multi);
   const fill = (color) => {
     if (!theme.dark || style.stacked) return color;
@@ -169,8 +169,7 @@ export function barOption(result, style, theme, ctx = {}) {
         tooltip: { valueFormatter: (current) => numberText(meta, current) },
         data: series.data.map((current, index) => {
           const entry = result.categories[index];
-          const categoryColor = colorByCategory ? palette[index % palette.length] : seriesColor;
-          const color = !multi && semantic && entry.color ? entry.color : categoryColor;
+          const color = !multi && semantic && entry.color ? entry.color : seriesColor;
           const faded = ctx.selectedKey !== undefined && ctx.selectedKey !== null && ctx.selectedKey !== entry.key;
           return { value: current, itemStyle: { color: fill(color), opacity: faded ? 0.28 : 1 } };
         }),
@@ -232,8 +231,7 @@ export function lineOption(result, style, theme) {
   };
 }
 
-function sliceItems(result, style, theme, ctx) {
-  const palette = chartColors(theme, style);
+function sliceItems(result, style, palette, ctx) {
   const semantic = style.semantic !== false;
   let colorIndex = 0;
   return result.rows.flatMap((row, index) => {
@@ -262,7 +260,8 @@ function pieTotalTextStyle(totalText, label, style, size) {
 }
 
 export function pieOption(result, style, theme, ctx = {}) {
-  const data = sliceItems(result, style, theme, ctx);
+  const palette = chartColors(theme, style);
+  const data = sliceItems(result, style, palette, ctx);
   if (!data.length) return emptyOption(theme);
   const meta = result.measures[0];
   const legend = style.legend ?? "right";
@@ -280,7 +279,7 @@ export function pieOption(result, style, theme, ctx = {}) {
     value: named ? "{b} {c}" : "{c}",
   }[style.labelMode];
   return {
-    ...baseOption(theme, chartColors(theme, style)),
+    ...baseOption(theme, palette),
     tooltip: tooltipOf(theme, {
       trigger: "item",
       formatter: (params) => `${params.marker}${params.name}<br/><b>${numberText(meta, params.value)}</b>　${params.percent}%`,
@@ -325,18 +324,26 @@ export function pieOption(result, style, theme, ctx = {}) {
   };
 }
 
+function readableLabelColor(background) {
+  const hex = /^#([0-9a-f]{6})$/i.exec(background);
+  if (!hex) return "#fff";
+  const value = parseInt(hex[1], 16);
+  const [r, g, b] = [(value >> 16) & 255, (value >> 8) & 255, value & 255].map((channel) => {
+    const srgb = channel / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff";
+}
+
 export function funnelOption(result, style, theme, ctx = {}) {
-  const color = resolveTone(theme, style.color ?? "accent");
-  const data = sliceItems(result, style, theme, ctx).map((item) => ({
-    ...item,
-    itemStyle: { ...item.itemStyle, color },
-  }));
+  const palette = chartColors(theme, style);
+  const data = sliceItems(result, style, palette, ctx);
   if (!data.length) return emptyOption(theme);
   const meta = result.measures[0];
   const legend = style.legend ?? "none";
   const inside = Boolean(style.labelInside);
   return {
-    ...baseOption(theme, [color]),
+    ...baseOption(theme, palette),
     tooltip: tooltipOf(theme, {
       trigger: "item",
       formatter: (params) => `${params.marker}${params.name}<br/><b>${numberText(meta, params.value)}</b>`,
@@ -362,7 +369,7 @@ export function funnelOption(result, style, theme, ctx = {}) {
           formatter: (params) => `${params.name}  ${formatNumber(params.value, { decimals: meta.decimals })}`,
         },
         labelLine: { show: !inside, length: 12, lineStyle: { color: theme.faint } },
-        data,
+        data: inside ? data.map((item) => ({ ...item, label: { color: readableLabelColor(item.itemStyle.color) } })) : data,
       },
     ],
   };
@@ -375,12 +382,12 @@ export function radarOption(result, style, theme) {
       title: { ...emptyOption(theme).title, text: result.categories.length ? "雷达图至少需要 3 个分类" : "当前条件下没有数据" },
     };
   }
-  const color = resolveTone(theme, style.color ?? "accent");
+  const palette = chartColors(theme, style);
   const multi = result.series.length > 1;
   const legend = legendPosition(style, multi);
   const peak = Math.max(1, ...result.series.flatMap((series) => series.data.map((current) => current ?? 0)));
   return {
-    ...baseOption(theme, [color]),
+    ...baseOption(theme, palette),
     tooltip: tooltipOf(theme, { trigger: "item" }),
     legend: legendOf(theme, legend),
     radar: {
@@ -392,9 +399,8 @@ export function radarOption(result, style, theme) {
       splitLine: { lineStyle: { color: theme.line } },
       splitArea: { areaStyle: { color: ["transparent", withAlpha(theme.text, 0.03)] } },
     },
-    // Each metric is a standalone series so the configured theme colour is applied
-    // consistently to its outline, points, fill and legend.
     series: result.series.map((series, index) => {
+      const color = palette[index % palette.length];
       return {
         id: `radar:${series.key}`,
         type: "radar",
@@ -402,7 +408,7 @@ export function radarOption(result, style, theme) {
         symbolSize: 5,
         lineStyle: { color, width: 2 },
         itemStyle: { color },
-        areaStyle: style.fill ? { color: withAlpha(color, 0.24 + Math.min(index, 3) * 0.04) } : undefined,
+        areaStyle: style.fill ? { color: withAlpha(color, 0.24) } : undefined,
         data: [{
           name: series.name,
           value: series.data.map((current) => current ?? 0),
