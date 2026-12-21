@@ -1401,13 +1401,11 @@ body.devdoc-open .app-container { padding-right: 600px; }
       <div class="page" id="page-warning-rule">
         <!-- 视图1：预警规则列表 -->
         <div id="rulesListView">
-          <div class="page-head" style="justify-content:flex-end;">
-            <div class="ph-actions">
-              <button class="btn btn-primary" onclick="openRuleEditor('new')"><i class="bi bi-plus-lg"></i> 新增预警规则</button>
-            </div>
-          </div>
           <div class="card">
-            <div class="card-header"><div class="card-title">预警规则列表</div></div>
+            <div class="card-header">
+              <div class="card-title">预警规则列表</div>
+              <button type="button" class="btn btn-primary" onclick="openRuleEditor('new')"><i class="bi bi-plus-lg" aria-hidden="true"></i> 新增预警规则</button>
+            </div>
             <div class="card-body">
               <table class="data-table">
                 <thead><tr><th>预警规则名称</th><th>所属工作表</th><th>启用状态</th><th>创建人</th><th>创建时间</th><th style="text-align:right;">操作</th></tr></thead>
@@ -3171,7 +3169,7 @@ body.devdoc-open .app-container { padding-right: 600px; }
 <h4>3. 区块结构</h4>
 <h6>3.1 视图1 预警规则列表</h6>
 <ol>
-  <li><b>头部</b>：<b>不展示页面标题与说明文字</b>，只保留右侧<b>「新增预警规则」</b>按钮（说明信息已收进第 2 节与各字段说明，页面不再重复占用首屏）。</li>
+  <li><b>列表头部</b>：左侧为「预警规则列表」，右侧为<b>「新增预警规则」</b>按钮。</li>
   <li><b>规则列表</b>：6 列（预警规则名称 / 所属工作表 / 启用状态 / 创建人 / 创建时间 / 操作）。</li>
   <li><b>启用状态列</b>：标签下方附一行小字<b>「已产生 N 条预警」</b>，作为「能否删除」的判断依据，管理员一眼可见。</li>
   <li><b>操作列</b>：启用·禁用 / 删除 / 编辑 / 查看，四个都是行内即时动作，不走二级菜单。</li>
@@ -4037,7 +4035,13 @@ function removeDisposalRow(btn) {
 let _ruleMode = 'new';          // new | edit | view
 let _curRuleId = '';
 let _pickedSheet = '';          // 弹窗内临时选中
+let _pickedSheetId = '';
+let _sheetPickerDraft = null;
 let _spCatIndex = 0;
+const warningApp=window.__configurationAppId;
+const warningScope=warningApp ? window.parent.__workbenchAppConfiguration : null;
+const warningText=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
+const scopedWarningSheets=()=>warningScope?.worksheets(warningApp).filter(sheet=>sheet.status==='已发布')||[];
 
 let ruleListData = [
   { id:'RL-20260701-001', name:'安全巡检超限预警规则', sheet:'安全巡检记录表', enabled:true,
@@ -4089,6 +4093,20 @@ let ruleListData = [
     ] }
 ];
 
+if(warningScope){
+  const inspectionRules=window.parent.__inspectionScenario?.views.alerts().rules||[];
+  ruleListData=warningScope.read('warning',warningApp,ruleListData.concat(inspectionRules.map(rule=>({...rule,formId:'form_daily_inspection'}))));
+  ruleListData.forEach(rule=>{
+    rule.formId ||= scopedWarningSheets().find(sheet=>sheet.name===rule.sheet)?.id || '';
+    const liveRule=inspectionRules.find(item=>item.id===rule.id);
+    if(liveRule) rule.triggered=liveRule.triggered;
+  });
+}
+function persistWarningRules(changedId){
+  if(!warningScope) return true;
+  try{ warningScope.write('warning',warningApp,ruleListData,changedId);return true; }
+  catch(error){ showAlert({title:'保存失败',message:error.message});return false; }
+}
 function renderRuleList(){
   const tb = document.getElementById('ruleListBody');
   if(!tb) return;
@@ -4100,8 +4118,8 @@ function renderRuleList(){
       ? '<button class="btn-text btn-sm" disabled title="启用状态的规则不允许删除，请先「禁用」后再删除">删除</button>'
       : '<button class="btn-text btn-sm text-danger" onclick="deleteRule(\'' + r.id + '\')" title="' + ((r.triggered||0)>0 ? '已产生 ' + r.triggered + ' 条预警，不允许删除' : '删除该规则') + '">删除</button>';
     return '<tr>'
-      + '<td>' + r.name + '</td>'
-      + '<td>' + r.sheet + '</td>'
+      + '<td>' + warningText(r.name) + '</td>'
+      + '<td>' + warningText(warningScope?.worksheet(warningApp,r.formId)?.name||r.sheet) + '</td>'
       + '<td>' + st + stNote + '</td>'
       + '<td>' + r.creator + '</td>'
       + '<td>' + r.createdAt + '</td>'
@@ -4135,7 +4153,8 @@ function openRuleEditor(mode, ruleId){
   title.textContent = _ruleMode === 'new' ? '新增预警规则'
     : (_ruleMode === 'view' ? '查看预警规则 · ' + (r?r.name:'') : '编辑预警规则 · ' + (r?r.name:''));
   document.getElementById('ruleNameInput').value = r ? r.name : '';
-  setRuleSheet(r ? r.sheet : '');
+  const sheet=warningScope&&r ? warningScope.worksheet(warningApp,r.formId) : null;
+  setRuleSheet(sheet?.name||(r ? r.sheet : ''),r?.formId);
   // 所属工作表只在新增时可选；编辑/查看态锁定（避免已生成预警的归属漂移）
   const sheetField = document.getElementById('ruleSheetField');
   if(sheetField){
@@ -4159,8 +4178,9 @@ function onRuleNameInput(v){
   if(t) t.textContent = (_ruleMode === 'new' ? '新增预警规则' : '编辑预警规则') + (v.trim() ? ' · ' + v.trim() : '');
 }
 
-function setRuleSheet(name){
+function setRuleSheet(name, id){
   _pickedSheet = name || '';
+  _pickedSheetId = id || '';
   const el = document.getElementById('ruleSheetName');
   const box = document.getElementById('ruleSheetField');
   if(el) el.textContent = name || '请选择工作表';
@@ -4502,18 +4522,28 @@ const sheetPickerData = [
   { cat:'作业票类', sheets:['动火作业票','受限空间作业票','高处作业票','临时用电作业票'], drafts:['高处作业票'] },
   { cat:'培训教育类', sheets:['安全培训记录表','班前会记录表','应急演练记录表'], drafts:['应急演练记录表'] }
 ];
+function currentSheetGroups(){
+  if(!warningScope) return sheetPickerData;
+  const categories=new Map();
+  scopedWarningSheets().forEach(sheet=>{
+    const cat=sheet.cat||'未分类';
+    if(!categories.has(cat)) categories.set(cat,[]);
+    categories.get(cat).push(sheet);
+  });
+  return Array.from(categories,([cat,sheets])=>({cat,sheets}));
+}
 
 function openSheetPicker(){
   // 编辑态：所属工作表创建后不可修改，不打开弹窗
   if(_ruleMode === 'edit' || _ruleMode === 'view') return;
-  _pickedSheet = '';
-  _spCatIndex = 0;
+  _sheetPickerDraft = {id:_pickedSheetId,name:_pickedSheet};
+  _spCatIndex = Math.max(0,currentSheetGroups().findIndex(group=>group.sheets.some(sheet=>warningScope?sheet.id===_pickedSheetId:sheet===_pickedSheet)));
   const inp = document.getElementById('spSearchInput');
   if(inp) inp.value = '';
   renderSheetPickerCats();
   renderSheetPickerList('');
   const tip = document.getElementById('spPickedTip');
-  if(tip) tip.textContent = '未选择';
+  if(tip) tip.textContent = _pickedSheet || '未选择';
   showModal('modal-sheet-picker');
 }
 
@@ -4524,9 +4554,9 @@ function publishedSheets(d){
 function renderSheetPickerCats(){
   const box = document.getElementById('spCatList');
   if(!box) return;
-  box.innerHTML = sheetPickerData.map((d,i)=>`
+  box.innerHTML = currentSheetGroups().map((d,i)=>`
     <div class="sp-cat ${i===_spCatIndex?'active':''}" onclick="pickSheetCat(${i})">
-      <span>${d.cat}</span><span class="sp-cat-num">${publishedSheets(d).length}</span>
+      <span>${warningText(d.cat)}</span><span class="sp-cat-num">${publishedSheets(d).length}</span>
     </div>`).join('');
 }
 
@@ -4543,36 +4573,45 @@ function renderSheetPickerList(keyword){
   if(!box) return;
   const kw = (keyword || '').trim();
   let list;
+  const groups=currentSheetGroups();
   if(kw){
     // 有关键词时跨分类搜全量，命中分类一并标出
     list = [];
-    sheetPickerData.forEach(d=>{
-      publishedSheets(d).forEach(s=>{ if(s.indexOf(kw)>=0) list.push({ sheet:s, cat:d.cat }); });
+    groups.forEach(d=>{
+      publishedSheets(d).forEach(s=>{ const name=warningScope?s.name:s; if(name.includes(kw)) list.push({sheet:name,id:warningScope?s.id:name,cat:d.cat}); });
     });
   } else {
-    const d = sheetPickerData[_spCatIndex];
-    list = (d ? publishedSheets(d) : []).map(s=>({ sheet:s, cat:'' }));
+    const d = groups[_spCatIndex];
+    list = (d ? publishedSheets(d) : []).map(s=>({sheet:warningScope?s.name:s,id:warningScope?s.id:s,cat:''}));
   }
   box.innerHTML = list.length
-    ? list.map(x=>`<div class="sp-item ${x.sheet===_pickedSheet?'active':''}" onclick="pickSheet('${x.sheet}')">
-        <i class="bi bi-table"></i><span>${x.sheet}</span>${x.cat?`<span class="text-muted" style="margin-left:auto;font-size:11px;">${x.cat}</span>`:''}
+    ? list.map(x=>`<div class="sp-item ${x.id===(warningScope?_sheetPickerDraft?.id:_sheetPickerDraft?.name)?'active':''}" data-sheet-id="${warningText(x.id)}" onclick="pickSheet(this.dataset.sheetId)">
+        <i class="bi bi-table"></i><span>${warningText(x.sheet)}</span>${x.cat?`<span class="text-muted" style="margin-left:auto;font-size:11px;">${warningText(x.cat)}</span>`:''}
       </div>`).join('')
     : '<div class="sp-empty">未找到匹配的工作表<br><span style="font-size:11px;">草稿 / 未发布的工作表不会出现在这里，请先在工作表模块发布</span></div>';
 }
 
 function pickSheet(name){
+  let id='';
+  if(warningScope){
+    const next=scopedWarningSheets().find(sheet=>sheet.id===name);
+    if(!next) return;
+    id=next.id;
+    name=next.name;
+  }
   // 兜底：草稿态工作表不可被选中
-  const draft = sheetPickerData.some(function(d){ return (d.drafts||[]).indexOf(name) >= 0; });
+  const draft = !warningScope && sheetPickerData.some(function(d){ return (d.drafts||[]).indexOf(name) >= 0; });
   if(draft) return;
-  _pickedSheet = name;
+  _sheetPickerDraft = {id,name};
   const tip = document.getElementById('spPickedTip');
   if(tip) tip.textContent = name;
   renderSheetPickerList(document.getElementById('spSearchInput') ? document.getElementById('spSearchInput').value : '');
 }
 
 function confirmSheetPick(){
-  if(!_pickedSheet){ showAlert({ message:'请选择一张已发布的工作表。' }); return; }
-  setRuleSheet(_pickedSheet);
+  if(!_sheetPickerDraft?.name){ showAlert({ message:'请选择一张已发布的工作表。' }); return; }
+  setRuleSheet(_sheetPickerDraft.name,_sheetPickerDraft.id);
+  renderCondGroups();
   closeModal('modal-sheet-picker');
 }
 
@@ -4581,6 +4620,7 @@ function toggleRule(id){
   const r = ruleListData.filter(x=>x.id===id)[0];
   if(!r) return;
   r.enabled = !r.enabled;
+  if(!persistWarningRules(r.enabled?id:undefined)){ r.enabled=!r.enabled;return; }
   renderRuleList();
   toast('success', '「' + r.name + '」已' + (r.enabled?'启用':'禁用'));
 }
@@ -4609,6 +4649,7 @@ function deleteRule(id){
     message:'确定删除「' + r.name + '」？\n删除后不可恢复，该工作表后续不再按此规则生成预警。',
     onOk:function(){
       ruleListData = ruleListData.filter(function(x){ return x.id!==id; });
+      if(!persistWarningRules()) return;
       renderRuleList();
       toast('success', '已删除「' + r.name + '」');
     }
@@ -4634,6 +4675,8 @@ function validateRule(name){
   if(!name) return { msg:'请输入预警规则名称', tab:'cond' };
   if(name.length > 50) return { msg:'预警规则名称不能超过 50 个字符', tab:'cond' };
   if(!_pickedSheet) return { msg:'请选择预警所属工作表', tab:'cond' };
+  const sheet=warningScope&&scopedWarningSheets().find(item=>item.id===_pickedSheetId);
+  if(warningScope && !sheet) return {msg:'请选择当前应用内已发布的工作表',tab:'cond'};
   const dup = ruleListData.filter(function(r){ return r.name === name && r.id !== _curRuleId; });
   if(dup.length) return { msg:'规则名称「' + name + '」已存在，请更换', tab:'cond' };
 
@@ -4646,6 +4689,7 @@ function validateRule(name){
     for(let k=0;k<g.subs.length;k++){
       const s = g.subs[k];
       if(!s.field) return { msg:'「' + g.content + '」第 ' + (k+1) + ' 条子条件未选择工作项', tab:'cond' };
+      if(sheet && !sheet.fields.some(field=>field.label===s.field)) return {msg:'请重新选择当前工作表中的条件字段',tab:'cond'};
       if(String(s.value == null ? '' : s.value).trim() === '') return { msg:'「' + g.content + '」第 ' + (k+1) + ' 条子条件未填写阈值', tab:'cond' };
     }
   }
@@ -4671,7 +4715,7 @@ function saveRule(){
     return;
   }
   const payload = {
-    name: name, sheet: _pickedSheet,
+    name: name, sheet: _pickedSheet, formId: _pickedSheetId,
     conds: conditionGroups.map(function(g){
       return { content:g.content, relation:g.relation, riskLevel:g.riskLevel, type:g.type,
                subs: g.subs.map(function(s){ return { field:s.field, logic:s.logic, value:s.value }; }) };
@@ -4694,11 +4738,16 @@ function saveRule(){
 }
 
 function doSaveRule(payload){
+  if(warningScope && !scopedWarningSheets().some(sheet=>sheet.id===payload.formId)){
+    showAlert({message:'请选择当前应用内已发布的工作表。'}); return;
+  }
   let msg = '';
+  let changedId=_curRuleId;
   if(_ruleMode === 'new'){
+    changedId=warningScope?warningScope.newId('rule'):'RL-' + nowStamp().replace(/[-: ]/g,'').slice(0,12);
     ruleListData.unshift({
-      id: 'RL-' + nowStamp().replace(/[-: ]/g,'').slice(0,12),
-      name: payload.name, sheet: payload.sheet,
+      id: changedId,
+      name: payload.name, sheet: payload.sheet, formId: payload.formId,
       enabled: true,                       // 新增保存后默认启用
       creator: '张建国', createdAt: nowStamp(), triggered: 0,
       conds: payload.conds, plans: payload.plans
@@ -4707,11 +4756,12 @@ function doSaveRule(payload){
   } else if(_ruleMode === 'edit'){
     const r = ruleListData.filter(function(x){ return x.id===_curRuleId; })[0];
     if(r){
-      r.name = payload.name; r.sheet = payload.sheet;
+      r.name = payload.name; r.sheet = payload.sheet; r.formId=payload.formId;
       r.conds = payload.conds; r.plans = payload.plans;
       msg = '预警规则已保存' + (r.enabled ? '（保持「已启用」）' : '（保持「已禁用」）');
     }
   }
+  if(!persistWarningRules(changedId)) return;
   toast('success', msg);
   showRulesList();
 }
@@ -4790,9 +4840,10 @@ function condGroupHtml(g){
 }
 function subCondRowHtml(gid, idx, s){
   const conn = idx>0 ? `<div class="sub-cond-connector"><span class="sc-conn-tag">${groupRelText(gid)}</span></div>` : '';
-  const fields = ['','回风流瓦斯浓度','CO 浓度','顶板离层量','设备温度','管道压力','设备状态','防护栏状态','堆垛高度','噪音值','接地电阻','风机运行状态'];
+  const sheet=warningScope&&scopedWarningSheets().find(item=>item.id===_pickedSheetId);
+  const fields = warningScope?['',...(sheet?.fields||[]).map(field=>field.label)]:['','回风流瓦斯浓度','CO 浓度','顶板离层量','设备温度','管道压力','设备状态','防护栏状态','堆垛高度','噪音值','接地电阻','风机运行状态'];
   const logics = ['大于','小于','等于','不等于','大于等于','小于等于','包含','不包含'];
-  const fieldOpts = fields.map(f=>`<option value="${f}" ${s.field===f?'selected':''}>${f||'请选择工作项'}</option>`).join('');
+  const fieldOpts = fields.map(f=>`<option value="${warningText(f)}" ${s.field===f?'selected':''}>${warningText(f||'请选择工作项')}</option>`).join('');
   const logicOpts = logics.map(l=>`<option ${s.logic===l?'selected':''}>${l}</option>`).join('');
   const unit = getThresholdUnit(s.field);
   const value = normalizeThresholdValue(s.field, s.value);
@@ -4805,7 +4856,7 @@ function subCondRowHtml(gid, idx, s){
   </div>`;
 }
 function getThresholdUnit(field){
-  return { '设备温度':'°C', 'CO 浓度':'ppm', '管道压力':'MPa' }[field] || '';
+  return { '设备温度':'°C', 'CO 浓度':'ppm', '管道压力':'MPa', '待处理天数':'天', '距到期天数':'天' }[field] || '';
 }
 function normalizeThresholdValue(field, value){
   const unit = getThresholdUnit(field);

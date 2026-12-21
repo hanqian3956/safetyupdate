@@ -92,6 +92,10 @@
 .ms-seg { display: inline-flex; border: 1px solid var(--ms-border); border-radius: 4px; overflow: hidden; }
 .ms-seg .ms-btn { border: 0; border-radius: 0; }
 .ms-toolbar-actions { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 900px) {
+  .ms-toolbar { height: auto; min-height: 46px; flex-wrap: wrap; padding-block: 6px; }
+  .ms-toolbar > .ms-edit-only { order: 1; flex-basis: 100%; flex-wrap: wrap; }
+}
 
 /* ---------------- 主体三栏 ---------------- */
 .ms-body { flex: 1; display: flex; min-height: 0; position: relative; }
@@ -167,8 +171,8 @@
 @keyframes ms-space-alarm-pulse { 0%, 100% { fill-opacity: .72; } 50% { fill-opacity: .98; } }
 .ms-space-children-only .ms-stage .ms-levels,
 .ms-space-children-only .ms-stage .ms-hud,
-.ms-space-children-only .ms-stage .ms-drawer,
-.ms-space-children-only .ms-stage .ms-sim { display: none !important; }
+.ms-space-children-only:not(.ms-first-district) .ms-stage .ms-drawer,
+.ms-space-children-only:not(.ms-first-district) .ms-stage .ms-sim { display: none !important; }
 .ms-space-model { pointer-events: none; --c: var(--ms-accent); }
 .theme-sketch .ms-space-model.is-district-tile .ms-fl.section-panel { fill: color-mix(in srgb, var(--ms-space-tile) 35%, #f4f8fc); stroke: color-mix(in srgb, var(--ms-space-tile) 82%, #4b6584); fill-opacity: .82; stroke-opacity: .94; }
 .theme-sketch .ms-space-model.is-district-tile .ms-fl.section-goaf { fill: color-mix(in srgb, var(--ms-space-tile) 28%, #dbe4ee); stroke: var(--ms-space-tile); fill-opacity: .76; stroke-opacity: .9; }
@@ -304,6 +308,9 @@
 .ms-root.theme-blueprint .ms-label rect { fill: rgba(9, 42, 84, 0.85); }
 .ms-label text { fill: var(--ms-text); font-size: 11px; dominant-baseline: middle; text-anchor: middle; }
 .ms-label line { stroke: var(--lc, var(--ms-safe)); stroke-opacity: 0.6; stroke-dasharray: 2 2; }
+.ms-label.is-drill { pointer-events: auto; cursor: pointer; }
+.ms-label.is-drill:is(:hover, :focus-visible) rect { stroke: var(--ms-accent); stroke-width: 1.6; }
+.ms-label-arrow { fill: none; stroke: var(--ms-accent); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 .ms-badge circle { fill: var(--rc); }
 .ms-badge text { fill: #fff; font-size: 10px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
 .ms-root.no-labels :is(.ms-label, .ms-space-tag) { display: none; }
@@ -338,11 +345,33 @@
 .ms-f-row.full { grid-column: 1 / -1; }
 .ms-f-row label { color: var(--ms-text2); font-size: 11px; }
 .ms-prop-value { display: block; min-height: 28px; padding: 4px 7px; border: 1px solid var(--ms-border); border-radius: 4px; background: var(--ms-panel2); color: var(--ms-text); overflow-wrap: anywhere; }
+.ms-component-meta { grid-column: 1 / -1; display: grid; gap: 6px; min-width: 0; margin: 0; }
+.ms-component-meta > div { display: flex; align-items: baseline; gap: 4px; min-width: 0; }
+.ms-component-meta dt { flex: none; color: var(--ms-text2); }
+.ms-component-meta dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .ms-f-row.ms-color-reset { align-self: end; }
 .ms-color-reset .ms-btn { justify-content: center; }
+.ms-layer-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ms-layer-controls .ms-layer-auto { margin-left: auto; }
+.ms-group-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ms-group-badges .ms-btn { height: auto; min-height: 26px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.ms-group-badges [aria-pressed="true"] { border-color: var(--ms-accent); color: var(--ms-accent); background: color-mix(in srgb, var(--ms-accent) 12%, var(--ms-panel)); }
+.ms-root.mode-edit .ms-item.group-muted { opacity: 0.28; }
+.ms-root.mode-edit .ms-item.group-highlight { filter: drop-shadow(0 0 3px var(--ms-accent)); }
+.ms-root.mode-edit .ms-item.group-highlight :is(.ms-f, .ms-l, .ms-fl):not(.ms-hit) { stroke: var(--ms-accent); stroke-opacity: 1; }
 .ms-prop-note { color: var(--ms-text2); font-size: 11px; }
 .ms-f-row.chk { flex-direction: row; align-items: center; gap: 6px; }
 .ms-f-row.chk input { accent-color: var(--ms-accent); }
+.ms-name-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ms-switch { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none; }
+.ms-switch input { position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none; }
+.ms-switch__track { position: relative; width: 28px; height: 16px; border-radius: 999px; border: 1px solid var(--ms-border); background: rgba(128, 148, 176, 0.24); transition: background 0.16s ease, border-color 0.16s ease; flex: none; }
+.ms-switch__track::after { content: ""; position: absolute; top: 1px; left: 1px; width: 12px; height: 12px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28); transition: transform 0.16s ease; }
+.ms-switch input:checked + .ms-switch__track { background: var(--ms-accent); border-color: var(--ms-accent); }
+.ms-switch input:checked + .ms-switch__track::after { transform: translateX(12px); }
+.ms-switch input:focus-visible + .ms-switch__track { outline: 2px solid var(--ms-accent); outline-offset: 2px; }
+.ms-switch__text { font-size: 11px; color: var(--ms-text2); line-height: 1; }
+.ms-switch input:checked ~ .ms-switch__text { color: var(--ms-text); }
 .ms-risk-pick { display: flex; gap: 4px; }
 .ms-risk-pick button { flex: 1; height: 26px; border: 1px solid var(--ms-border); background: transparent; color: var(--ms-text2); border-radius: 3px; cursor: pointer; font: inherit; font-size: 11px; padding: 0; }
 .ms-risk-pick button.on { color: #fff; border-color: currentColor; }
@@ -662,6 +691,19 @@
 }
 .ms-item .ms-l.roadway-rib { stroke-width: 1.05; stroke-opacity: 0.85; }
 .ms-item .ms-l.roadway-flow { stroke-dasharray: 5 4; stroke-width: 1.1; }
+
+/* Reference district details still use the same area, roadway, camera and vehicle geometry. */
+.ms-item.district-ground .ms-fl.area-fill { fill: var(--ms-section-ground); fill-opacity: .86; stroke: var(--ms-section-line); stroke-opacity: .5; stroke-dasharray: none; }
+.ms-item.district-strata .ms-fl.area-fill { fill: var(--ms-section-rock); fill-opacity: .74; stroke: var(--ms-section-line); stroke-opacity: .48; stroke-dasharray: none; }
+.ms-item.district-panel .ms-fl.area-fill { fill: var(--c); fill-opacity: .3; stroke: var(--c); stroke-opacity: .85; stroke-dasharray: none; }
+.ms-item.district-zone .ms-fl.area-fill { fill: var(--c); fill-opacity: .08; stroke: var(--c); stroke-opacity: .4; stroke-dasharray: 5 3; }
+.ms-root.ms-first-district .ms-item:is(.district-zone, .district-panel).alarm .ms-fl.area-fill { fill: var(--c); fill-opacity: .56; stroke: var(--c); stroke-opacity: 1; stroke-width: 2; stroke-dasharray: none; animation: none; }
+.ms-item.district-lane .ms-fl.roadway-floor { fill: color-mix(in srgb, var(--c) 34%, var(--ms-section-coal)); fill-opacity: .87; stroke: var(--c); stroke-opacity: .64; }
+.ms-item.district-lane .ms-f.roadway-arch { fill: color-mix(in srgb, var(--c) 26%, var(--ms-section-panel)); fill-opacity: .36; }
+.ms-item.district-lane .ms-l.roadway-rib { stroke-opacity: .36; }
+.ms-root.ms-first-district .ms-item.district-lane.alarm .ms-fl.roadway-floor { fill: var(--c); fill-opacity: .7; stroke: var(--c); }
+.ms-item.district-point .ms-f.t, .ms-item.district-vehicle .ms-f.t { fill: color-mix(in srgb, var(--c) 74%, white); fill-opacity: .93; }
+.ms-item.district-vehicle .ms-f:is(.l, .r) { fill: color-mix(in srgb, var(--c) 52%, var(--ms-section-coal)); fill-opacity: .85; }
 
 /* =====================================================================
  *  区域层级组件（煤田 / 井田 / 水平 / 采区 / 区段 / 工作面）

@@ -1312,6 +1312,7 @@ function enterTplEditor(mode, row){
     Object.keys(COMP_CONFIG).forEach(function(k){ if(COMP_CONFIG[k].custom) delete COMP_CONFIG[k]; });
     closeAddColMenu();
     resetCompState();
+    if(taskScope) restoreScopedTaskDesign(row?scopedTaskTemplates.find(item=>item.id===row.dataset.tid)?.design:null);
     // 默认进入「基本信息配置」Tab
     tplEditorSwitch('ed-basic');
     switchView('view-template-editor');
@@ -1330,6 +1331,18 @@ document.getElementById('btnSaveTpl').addEventListener('click', function(){
         if(r.children[1].textContent.trim() === nm) dup = true;
     });
     if(dup){ toast('模板名称「'+nm+'」已存在，不可重复','err'); return; }
+    if(taskScope){
+        const previous=scopedTaskTemplates.find(item=>item.id===editingTid);
+        const record={id:previous?.id||taskScope.newId('TPL'),name:nm,enabled:previous?.enabled||false,
+            formType:formNameById(COMP_STATE.execForm?.def)||previous?.formType||'普通业务表单',
+            creator:previous?.creator||'张伟明',createdAt:previous?.createdAt||new Date().toISOString().slice(0,16).replace('T',' '),
+            design:captureScopedTaskDesign()};
+        if(!saveScopedTaskRows(previous?scopedTaskTemplates.map(item=>item.id===record.id?record:item):[record,...scopedTaskTemplates],record.id)) return;
+        editingTid=null;
+        switchView('view-template');
+        toast('任务模板已保存','ok');
+        return;
+    }
     if(editingTid){
         var row = document.querySelector('#tplBody tr[data-tid="'+editingTid+'"]');
         if(row) row.children[1].textContent = nm;
@@ -1402,6 +1415,12 @@ function openDelTpl(row){
         '<button class="btn btn-ghost btn-sm" onclick="closeModal()">取消</button><button class="btn btn-danger btn-sm" onclick="doDelTpl(\'' + code + '\')">确认删除</button>');
 }
 function doDelTpl(code){
+    if(taskScope){
+        if(saveScopedTaskRows(scopedTaskTemplates.filter(item=>item.id!==code))){
+            closeModal(); toast('模板已删除','ok');
+        }
+        return;
+    }
     var row = document.querySelector('#tplBody tr[data-tid="' + code + '"]');
     if(row) row.remove();
     TPL_DELETED[code] = 1;
@@ -1417,6 +1436,12 @@ document.getElementById('tplBody').addEventListener('click', function(e){
     var editBtn = e.target.closest('.act-edit-tpl');
     var row = e.target.closest('tr');
     if(toggleBtn){
+        if(taskScope){
+            const next=scopedTaskTemplates.map(item=>item.id===row.dataset.tid?{...item,enabled:!item.enabled}:item);
+            const current=next.find(item=>item.id===row.dataset.tid);
+            if(saveScopedTaskRows(next,current?.enabled?current.id:undefined)) toast(current?.enabled?'模板已启用':'模板已停用','ok');
+            return;
+        }
         var st = row.querySelector('.tpl-status');
         var acts = row.querySelector('.actions');
         if(st.classList.contains('status-enabled')){
@@ -2212,6 +2237,83 @@ var COMP_STATE = {};   // 组件运行时配置（覆盖默认）
 var CUR_COMP_KEY = null;   // 当前选中组件（含 subform 整体）
 var SUBFORM_DELETED = false;   // 子表单是否已被整删
 var editingTid = null;
+const taskApp=window.__configurationAppId;
+const taskScope=taskApp ? window.parent.__workbenchAppConfiguration : null;
+let scopedTaskTemplates=[];
+let defaultScopedTaskRules=[];
+function taskRuleControls(){
+    return Array.from(document.querySelectorAll('#ed-rule input:not([type=file]), #ed-rule select, #ed-rule textarea, #ed-rule .switch'));
+}
+function taskRuleValues(){
+    return taskRuleControls().map(node=>node.classList.contains('switch')?node.classList.contains('on'):node.type==='checkbox'||node.type==='radio'?node.checked:node.value);
+}
+function captureScopedTaskDesign(){
+    const componentState=JSON.parse(JSON.stringify(COMP_STATE));
+    Object.keys(componentState).forEach(key=>{
+        if(COMP_CONFIG[key]?.type==='form') componentState[key].formDefaultId=componentState[key].def||'';
+    });
+    return {componentState,subformDeleted:SUBFORM_DELETED,columns:document.querySelector('#tplCanvas .field-table-wrap')?.innerHTML||'',
+        customComponents:Object.fromEntries(Object.entries(COMP_CONFIG).filter(([,cfg])=>cfg.custom)),
+        customSequence:CUSTOM_SEQ,rules:taskRuleValues()};
+}
+function restoreScopedTaskDesign(design){
+    const controls=taskRuleControls();
+    (design?.rules||defaultScopedTaskRules).forEach((value,index)=>{
+        const node=controls[index]; if(!node)return;
+        if(node.classList.contains('switch')){
+            node.classList.toggle('on',!!value);
+            syncRepeatSwitch(node); syncTaskReminderSwitch(node);
+        }else if(node.type==='checkbox'||node.type==='radio')node.checked=!!value;
+        else node.value=value;
+    });
+    if(!design)return;
+    Object.assign(COMP_CONFIG,design.customComponents||{});
+    COMP_STATE=JSON.parse(JSON.stringify(design.componentState||{}));
+    CUSTOM_SEQ=design.customSequence||0;
+    if(design.subformDeleted){
+        doDeleteSubform(true);
+    }else if(design.columns){
+        const wrap=document.querySelector('#tplCanvas .field-table-wrap');
+        if(wrap)wrap.innerHTML=design.columns;
+    }
+    const subformTitle=document.getElementById('sfBarTitle');
+    if(subformTitle)subformTitle.textContent=getComp('subform').title;
+}
+function renderScopedTaskRows(){
+    const body=document.getElementById('tplBody');
+    body.innerHTML=scopedTaskTemplates.map(item=>`<tr data-tid="${escAttr(item.id)}"><td class="mono">${escHtml(item.id)}</td><td>${escHtml(item.name)}</td><td>${escHtml(item.formType)}</td><td><span class="status status-${item.enabled?'enabled':'disabled'} tpl-status">${item.enabled?'启用':'停用'}</span></td><td>${escHtml(item.creator)}</td><td class="mono" style="font-size:11px">${escHtml(item.createdAt)}</td><td><div class="actions"><button class="btn btn-ghost btn-xs act-edit-tpl">编辑</button><button class="btn btn-ghost btn-xs btn-toggle-tpl">${item.enabled?'停用':'启用'}</button>${item.enabled?'':'<button class="btn btn-danger btn-xs act-del-tpl">删除</button>'}</div></td></tr>`).join('');
+    if(typeof fbApply==='function') fbApply('tplTable');
+}
+function saveScopedTaskRows(rows,changedId){
+    try{
+        const item=rows.find(row=>row.id===changedId);
+        const allowed=new Set(taskScope.worksheets(taskApp).filter(form=>form.status==='已发布').map(form=>form.id));
+        if(item && Object.values(item.design?.componentState||{}).some(cfg=>
+            [cfg.formDefaultId,...(cfg.formScope||[])].some(id=>id&&!allowed.has(id)))){
+            throw new Error('任务模板只可关联当前应用已发布的工作表。');
+        }
+        taskScope.write('task',taskApp,rows,changedId);
+        scopedTaskTemplates=rows;
+        renderScopedTaskRows();
+        return true;
+    }catch(error){toast(escHtml(error.message),'err');return false;}
+}
+function initScopedTaskTemplates(){
+    if(!taskScope)return;
+    const seed=Array.from(document.querySelectorAll('#tplBody tr'),row=>({id:row.dataset.tid,name:row.cells[1].textContent,
+        formType:row.cells[2].textContent,enabled:row.querySelector('.status-enabled')!=null,creator:row.cells[4].textContent,createdAt:row.cells[5].textContent}));
+    scopedTaskTemplates=taskScope.read('task',taskApp,seed);
+    const forms=new Map();
+    taskScope.worksheets(taskApp).filter(form=>form.status==='已发布').forEach(form=>{
+        const cat=form.cat||'未分类';
+        if(!forms.has(cat))forms.set(cat,[]);
+        forms.get(cat).push({id:form.id,name:form.name});
+    });
+    FORM_CATS=Array.from(forms,([cat,forms])=>({cat,forms}));
+    if(!FORM_CATS.length)FORM_CATS=[{cat:'本应用工作表',forms:[]}];
+    defaultScopedTaskRules=taskRuleValues();
+    renderScopedTaskRows();
+}
 
 function compTypeLabel(t){ return t==='member'?'@成员':(t==='form'?'@表单':(t==='location'?'定位':(t==='date'?'日期时间':'文本'))); }
 function escHtml(s){ return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
@@ -2594,7 +2696,7 @@ function fpRender(){
     var ch = '';
     FORM_CATS.forEach(function(c){
         var n = FP_CTX.sel.filter(function(id){ return isFormInCat(id, c); }).length;
-        ch += '<div class="catform-cat '+(FP_CTX.cat===c.cat?'on':'')+'" data-cat="'+c.cat+'" onclick="fpSetCat(\''+c.cat+'\')">'+c.cat+(n?'<span class="cnt">'+n+'</span>':'')+'</div>';
+        ch += '<div class="catform-cat '+(FP_CTX.cat===c.cat?'on':'')+'" data-cat="'+escAttr(c.cat)+'" onclick="fpSetCat(this.dataset.cat)">'+escHtml(c.cat)+(n?'<span class="cnt">'+n+'</span>':'')+'</div>';
     });
     cats.innerHTML = ch;
     var rows = '';
@@ -2611,7 +2713,7 @@ function fpRow(f, catName){
     var mark = FP_CTX.mode==='scope'
         ? '<input type="checkbox" '+(on?'checked':'')+' onclick="event.stopPropagation();fpToggle(\''+f.id+'\',this)">'
         : '<span class="radio" style="'+(on?'border-color:var(--accent);background:radial-gradient(circle, var(--accent) 0 4px, transparent 5px);':'')+'"></span>';
-    return '<div class="catform-form '+(on?'sel':'')+'" data-id="'+f.id+'" onclick="fpClick(\''+f.id+'\')">'+mark+'<div><div>'+f.name+'</div><div class="ftype">'+catName+' · '+f.id+'</div></div></div>';
+    return '<div class="catform-form '+(on?'sel':'')+'" data-id="'+f.id+'" onclick="fpClick(\''+f.id+'\')">'+mark+'<div><div>'+escHtml(f.name)+'</div><div class="ftype">'+escHtml(catName)+' · '+f.id+'</div></div></div>';
 }
 function fpSync(){
     var c = document.getElementById('fpCount'); if(c) c.textContent = FP_CTX.sel.length;
@@ -2726,7 +2828,7 @@ function deleteSubform(){
         '<p style="font-size:13px;line-height:1.8;">确定删除整个「<b>'+escHtml(getComp('subform').title)+'</b>」子表单吗？<br><span style="color:var(--danger);font-size:12px;">子表单是容器组件，删除后其内部全部字段列（含固定字段）一并从画布移除。</span><br><span style="color:var(--text-muted);font-size:12px;">保存后生效；已发布任务使用快照、不受影响。删除后可从左栏「子表单」控件重新添加（恢复默认列结构）。</span></p>',
         '<button class="btn btn-ghost btn-sm" onclick="closeModal()">取消</button><button class="btn btn-danger btn-sm" onclick="doDeleteSubform()">确认删除子表单</button>');
 }
-function doDeleteSubform(){
+function doDeleteSubform(silent){
     var wrap = document.querySelector('#tplCanvas .field-table-wrap');
     var bar = document.getElementById('sfBar');
     if(wrap) wrap.remove();
@@ -2737,9 +2839,9 @@ function doDeleteSubform(){
     ph.className = 'subform-placeholder';
     ph.innerHTML = '<i class="bi bi-table" style="font-size:18px;color:#d88a8a;"></i><br>「任务」子表单已删除<br>从左侧控件工具栏点击「<b>子表单</b>」可重新添加（恢复默认列结构）';
     canvas.appendChild(ph);
-    closeModal();
+    if(!silent) closeModal();
     resetCompPanel();
-    toast('子表单已删除，可从左栏「子表单」控件重新添加', 'ok');
+    if(!silent) toast('子表单已删除，可从左栏「子表单」控件重新添加', 'ok');
 }
 function rebuildSubformDom(){
     var canvas = document.getElementById('tplCanvas');
@@ -4098,6 +4200,7 @@ repFreqChange('repFreq1');
 repFreqChange('repFreq2');
 updateNextTaskBtn();
 
+initScopedTaskTemplates();
 </script>
 <div class="drawer-mask" id="drMask" onclick="closeNextDrawer()"></div>
 <aside class="drawer" id="drNext">

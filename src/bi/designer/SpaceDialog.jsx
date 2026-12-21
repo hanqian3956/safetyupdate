@@ -38,7 +38,7 @@ export function SpaceDialog({ widget, onClose }) {
           ref={frameRef}
           className="bi-space-dialog__frame"
           title="矿山安全空间编辑器"
-          src={`${import.meta.env.BASE_URL}mine-space/index.html?embedded=1&open=entry&v=alarm-bar-v1${widget.style?.displayMode === "flat" ? "#view=flat" : ""}`}
+          src={`${import.meta.env.BASE_URL}mine-space/index.html?embedded=1&open=entry&v=space-props-v2${widget.style?.displayMode === "flat" ? "#view=flat" : ""}`}
           allowFullScreen
           onLoad={(event) => sendSpaceStructure(event.currentTarget)}
         />

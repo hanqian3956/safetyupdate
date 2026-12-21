@@ -219,6 +219,32 @@
     .cfg2-btn{height:28px;padding:0 10px;border-radius:6px;border:1px solid #e2e8f0;background:#fff;color:#475569;font-size:11.5px;cursor:pointer;white-space:nowrap;flex:none;}
     .cfg2-btn:hover{border-color:#165DFF;color:#165DFF;}
     .cfg2-cond{margin-top:6px;padding:8px;background:#f8fafc;border:1px solid #f1f5f9;border-radius:7px;}
+    .alert-space-config{color:#334155;font-size:12px;}
+    .alert-space-config-header label{cursor:pointer;}
+    .alert-space-config-header .alert-space-switch{flex:none;margin-left:auto;}
+    .alert-space-switch{appearance:none;width:32px;height:18px;margin:0;border:0;border-radius:999px;background:#64748b;cursor:pointer;display:flex;align-items:center;padding:2px;}
+    .alert-space-switch::before{content:"";width:14px;height:14px;border-radius:50%;background:white;}
+    .alert-space-switch:checked{background:#165dff;justify-content:flex-end;}
+    .alert-space-switch:focus-visible{outline:2px solid #165dff;outline-offset:2px;}
+    .alert-space-config-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:9px;}
+    .alert-space-summary{margin:6px 0 0;list-style:none;padding:0;display:grid;gap:4px;}
+    .alert-space-summary li{padding:5px 8px;border-radius:5px;background:#f1f5f9;overflow-wrap:anywhere;}
+    .alert-space-dialog{width:min(460px,calc(100% - 24px));max-height:calc(100% - 24px);margin:auto;border:1px solid #dbe4f1;border-radius:12px;padding:0;color:#334155;background:#fff;box-shadow:0 16px 42px #0f172a30;}
+    .alert-space-dialog[open]{display:flex;flex-direction:column;}
+    .alert-space-dialog::backdrop{background:#0f172a66;}
+    .alert-space-dialog-header,.alert-space-dialog-footer{padding:14px 16px;flex:none;}
+    .alert-space-dialog-header{border-bottom:1px solid #e2e8f0;font-size:15px;font-weight:600;}
+    .alert-space-dialog-tree{padding:8px 16px;overflow:auto;font-size:13px;}
+    .alert-space-tree{list-style:none;margin:0;padding:0;}
+    .alert-space-tree .alert-space-tree{margin-left:7px;padding-left:10px;border-left:1px solid #dbe4f1;}
+    .alert-space-tree label{display:flex;align-items:center;gap:8px;min-height:30px;padding:4px 6px;border-radius:5px;cursor:pointer;overflow-wrap:anywhere;}
+    .alert-space-tree label:hover,.alert-space-tree label:focus-within{background:#eef4ff;}
+    .alert-space-dialog-footer{display:flex;align-items:center;justify-content:flex-end;gap:8px;border-top:1px solid #e2e8f0;}
+    .alert-space-dialog-footer [role=status]{margin-right:auto;font-size:12px;color:#475569;}
+    .alert-space-dialog-footer [data-clear]:disabled{opacity:.5;cursor:default;}
+    .alert-space-dialog-footer [data-clear]:disabled:hover{border-color:#e2e8f0;color:#475569;}
+    .alert-space-dialog-footer .alert-space-confirm{background:#165dff;border-color:#165dff;color:white;}
+    .alert-space-dialog-footer .alert-space-confirm:hover{background:#174dc8;color:white;}
 
     /* ===== 数据联动设置弹窗 ===== */
     .lk-label{font-size:13px;color:#303133;margin-bottom:8px;display:flex;align-items:center;gap:4px;}
@@ -1216,6 +1242,39 @@
   let isCreating = false; /* 是否处于「创建表单」流程（进入创建页时隐藏右侧标签与上下文字样） */
   let rightTab = 'config'; /* 右面板一级切换：'config'=表单配置 / 'view'=视图管理（独立大模块） */
   let cfgCollapsed = { common:false, specific:false };
+  const configuredWorksheetApp=window.parent.__hostLowCodeRequest?.module==='form' ? window.parent.__hostLowCodeRequest.configurationAppId : null;
+  const worksheetScope=configuredWorksheetApp ? window.top.__workbenchAppConfiguration : null;
+  let worksheetScopeReady=false;
+  function prepareScopedWorksheets(){
+    if(!worksheetScope || worksheetScopeReady) return;
+    worksheetScopeReady=true;
+    const extra=worksheetScope.extraForms().map(form=>({
+      ...form,fc:{name:form.name,category:form.cat,icon:'fa-file-alt',formWidth:'standard'},
+      fields:form.fields.map(field=>({...CONTROL_DEFS[field.type].defaults(),...field,id:nid(),span:12})),refs:[]
+    }));
+    worksheetScope.registerWorksheets(SAMPLE_FORMS.concat(extra));
+    const scoped=worksheetScope.worksheets(configuredWorksheetApp);
+    SAMPLE_FORMS.splice(0,SAMPLE_FORMS.length,...scoped);
+    SAMPLE_FORMS.forEach(form=>ensureViews(form));
+    const groups=new Map();
+    const related=scoped.map(form=>{
+      const group=groups.get(form.cat)||[]; group.push(form.name); groups.set(form.cat,group);
+      return {id:form.id,name:form.name,fields:form.fields.map(field=>({field:field.fieldName,label:field.label})),rows:[]};
+    });
+    LINKAGE_FORMS.splice(0,LINKAGE_FORMS.length,...related);
+    WORKSHEETS.splice(0,WORKSHEETS.length,...related);
+    BIZ_PICKER.formref.groups=Array.from(groups,([name,items],index)=>({id:'app-form-group-'+index,name,items}));
+  }
+  function persistWorksheets(changedId){
+    if(!worksheetScope) return true;
+    try{ worksheetScope.write('worksheet',configuredWorksheetApp,SAMPLE_FORMS,changedId); return true; }
+    catch(error){ alert(error.message); return false; }
+  }
+  function checkWorksheetFields(nextFields){
+    if(!worksheetScope) return true;
+    try{ worksheetScope.validateRecord('worksheet',configuredWorksheetApp,{fields:nextFields}); return true; }
+    catch(error){ alert(error.message); return false; }
+  }
 
   const SAMPLE_FORMS = [
     { id:'form1', name:'请假申请单', status:'已发布', updatedAt:'2026-08-01', cat:'人事', creator:'王敏', createdAt:'2026-06-10 09:30',
@@ -1379,12 +1438,13 @@
       const actions = `
         <button class="text-[#165DFF] hover:text-blue-700 text-sm font-medium btn-click" onclick="event.stopPropagation();openForm('${f.id}')"><i class="fas fa-edit mr-1"></i>编辑</button>
         <button class="text-[#165DFF] hover:text-blue-700 text-sm font-medium btn-click ml-3" onclick="event.stopPropagation();openFormData('${f.id}')"><i class="fas fa-table mr-1"></i>数据</button>
+        ${worksheetScope ? `<button class="text-[#165DFF] hover:text-blue-700 text-sm btn-click ml-3" onclick="event.stopPropagation();openWorksheetCopy('${f.id}')">复制到其他应用</button>` : ''}
         ${f.status==='已发布'
           ? `<button class="text-gray-500 hover:text-gray-700 text-sm font-medium btn-click ml-3" onclick="event.stopPropagation();listUnpublish('${f.id}')"><i class="fas fa-eye-slash mr-1"></i>下架</button>`
           : `<button class="text-green-600 hover:text-green-700 text-sm font-medium btn-click ml-3" onclick="event.stopPropagation();listPublish('${f.id}')"><i class="fas fa-rocket mr-1"></i>发布</button>`}
         ${f.status==='草稿' ? `<button class="text-red-500 hover:text-red-700 text-sm font-medium btn-click ml-3" onclick="event.stopPropagation();deleteForm('${f.id}')"><i class="fas fa-trash mr-1"></i>删除</button>` : ''}`;
       return `<tr class="border-t border-gray-100 hover:bg-[#165DFF]/5 cursor-pointer" onclick="openForm('${f.id}')">
-        <td class="px-4 py-3 font-medium text-gray-800"><i class="fas ${f.fc.icon} text-[#165DFF] mr-1.5"></i>${f.name}</td>
+        <td class="px-4 py-3 font-medium text-gray-800"><i class="fas ${f.fc.icon} text-[#165DFF] mr-1.5"></i>${cfg2Esc(f.name)}</td>
         <td class="px-4 py-3"><span class="tag px-2 py-0.5 rounded text-xs bg-gray-100 text-gray-600">${f.cat}</span></td>
         <td class="px-4 py-3 text-gray-600"><button class="text-[#165DFF] hover:underline font-medium btn-click" onclick="event.stopPropagation();showRefs('${f.id}')"><i class="fas fa-link mr-1 text-xs"></i>${f.refs?f.refs.length:0}</button></td>
         <td class="px-4 py-3"><span class="tag px-2 py-0.5 rounded text-xs ${si.cls}">${si.label}</span>${f.hasUnpublished?' <span class="tag px-1.5 py-0.5 rounded text-[10px] bg-amber-100 text-amber-600">待发布</span>':''}</td>
@@ -1394,6 +1454,34 @@
       </tr>`;
     }).join('');
     document.getElementById('formCount').textContent = `共 ${SAMPLE_FORMS.length} 条记录`;
+  }
+  function openWorksheetCopy(id){
+    const source=SAMPLE_FORMS.find(form=>form.id===id);
+    if(!worksheetScope || !source) return;
+    const targets=worksheetScope.apps().filter(app=>app.id!==configuredWorksheetApp);
+    const dialog=document.createElement('dialog');
+    dialog.className='alert-space-dialog';
+    dialog.setAttribute('aria-labelledby','worksheet-copy-title');
+    dialog.innerHTML=`<h2 id="worksheet-copy-title" class="alert-space-dialog-header">复制到其他应用</h2>
+      <div class="alert-space-dialog-tree grid gap-3">
+        <label>目标应用<select class="cfg2-in" name="application"><option value="">请选择目标应用</option>${targets.map(app=>`<option value="${cfg2Esc(app.id)}">${cfg2Esc(app.name)}</option>`).join('')}</select></label>
+        <label>工作表名称<input name="name" class="cfg2-in" maxlength="20" value="${cfg2Esc(source.name.slice(0,18)+'副本')}"></label>
+        <p class="text-gray-500">在目标应用中创建独立草稿，不复制数据、版本历史和原应用关联。</p>
+        <p role="alert" class="text-red-600"></p>
+      </div>
+      <footer class="alert-space-dialog-footer"><button type="button" class="cfg2-btn" data-cancel>取消</button><button type="button" class="cfg2-btn alert-space-confirm" data-copy>确认复制</button></footer>`;
+    dialog.querySelector('[data-cancel]').onclick=()=>dialog.close();
+    dialog.querySelector('[data-copy]').onclick=()=>{
+      const target=dialog.querySelector('[name=application]').value;
+      try{
+        if(!target) throw new Error('请选择目标应用。');
+        const draft=worksheetScope.copyWorksheet(configuredWorksheetApp,id,target,dialog.querySelector('[name=name]').value);
+        dialog.close();
+        alert('已复制「'+draft.name+'」，切换到目标应用即可编辑。');
+      }catch(error){ dialog.querySelector('[role=alert]').textContent=error.message; }
+    };
+    dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+    document.body.appendChild(dialog); dialog.showModal();
   }
   function createForm(){
     formName='未命名表单'; currentFormId=null; isCreating=true; formViewingVersion=null;
@@ -1415,7 +1503,7 @@
   }
   /* 列表行快捷操作 */
   function listPublish(id){ openForm(id); publishForm(); }
-  function listUnpublish(id){ const f=SAMPLE_FORMS.find(x=>x.id===id); if(f&&f.status==='已发布'){ f.status='草稿'; f.hasUnpublished=false; renderFormTable(); } }
+  function listUnpublish(id){ const f=SAMPLE_FORMS.find(x=>x.id===id); if(f&&f.status==='已发布'){ f.status='草稿'; f.hasUnpublished=false; if(persistWorksheets()) renderFormTable(); } }
   function deleteForm(id){
     const idx=SAMPLE_FORMS.findIndex(x=>x.id===id); if(idx<0) return;
     const f=SAMPLE_FORMS[idx];
@@ -1425,7 +1513,7 @@
       return;
     }
     if(!confirm('确定要删除草稿表单「'+f.name+'」吗？\n删除后该草稿表单将不可恢复。')) return;
-    SAMPLE_FORMS.splice(idx,1); renderFormTable();
+    SAMPLE_FORMS.splice(idx,1); if(persistWorksheets()) renderFormTable();
   }
   /* 引用情况弹窗 */
   function showRefs(id){
@@ -3549,6 +3637,7 @@
     const head=body.querySelector('.cfg2-head');
     if(head) head.innerHTML=`<i class="fas fa-table-columns"></i>子表单列 · ${((CONTROL_DEFS[col.type]||{}).label)||col.type}`;
     if(P) P[1](col); else bindCfg2Base(col);
+    appendAlertSpaceConfig(body, col);
   }
   function renderSubformPanelV2(f){
     cfg2TipInit();
@@ -3751,6 +3840,102 @@
                    member:[renderBizPanelV2,bindBizPanelV2], dept:[renderBizPanelV2,bindBizPanelV2],
                    formref:[renderBizPanelV2,bindBizPanelV2], feed:[renderBizPanelV2,bindBizPanelV2] };
 
+  function readAlertSpaceNodes(){
+    try{
+      const nodes=window.parent.__hostLowCodeRequest?.spaceStructure;
+      return Array.isArray(nodes)?nodes:[];
+    }catch{ return []; }
+  }
+  function alertSpacePaths(nodes, parentPath=[], paths=new Map()){
+    nodes.forEach(node=>{
+      const path=parentPath.concat(node.name);
+      paths.set(node.id,path.join(' / '));
+      if(Array.isArray(node.children)) alertSpacePaths(node.children,path,paths);
+    });
+    return paths;
+  }
+  function boundAlertSpaceId(field, paths){
+    const ids=field.alertSpaceBinding?.spaceIds||[];
+    return ids.find(id=>paths.has(id))||ids[0]||'';
+  }
+  function appendAlertSpaceConfig(body, field){
+    const section=document.createElement('section');
+    section.className='alert-space-config';
+    section.innerHTML='<div class="cfg2-sec alert-space-config-header"><label for="alert-space-toggle">预警空间绑定</label><input type="checkbox" role="switch" id="alert-space-toggle" class="alert-space-switch" aria-controls="alert-space-selection"></div>'+
+      '<div id="alert-space-selection" hidden><div class="alert-space-config-actions"><span></span><button type="button" class="cfg2-btn" aria-haspopup="dialog"></button></div><ul class="alert-space-summary" aria-label="已选空间"></ul></div>';
+    const toggle=section.querySelector('input');
+    const selection=section.querySelector('#alert-space-selection');
+    const button=selection.querySelector('button');
+    const summary=selection.querySelector('ul');
+    function renderSelection(){
+      const paths=alertSpacePaths(readAlertSpaceNodes());
+      const id=boundAlertSpaceId(field,paths);
+      selection.hidden=!toggle.checked;
+      selection.querySelector('span').textContent=id?'已选 1 个空间':'尚未选择空间';
+      button.textContent=id?'编辑空间':'选择空间';
+      summary.replaceChildren();
+      if(id){
+        const item=document.createElement('li');
+        item.textContent=paths.get(id)||'已移除的空间';
+        summary.appendChild(item);
+      }
+    }
+    toggle.checked=field.alertSpaceBinding?.enabled===true;
+    toggle.addEventListener('change',()=>{
+      const id=boundAlertSpaceId(field,alertSpacePaths(readAlertSpaceNodes()));
+      field.alertSpaceBinding={enabled:toggle.checked,spaceIds:id?[id]:[]};
+      renderSelection();
+    });
+    button.addEventListener('click',()=>openAlertSpacePicker(field,renderSelection));
+    body.appendChild(section);
+    renderSelection();
+  }
+  function openAlertSpacePicker(field, onConfirm){
+    const nodes=readAlertSpaceNodes();
+    const paths=alertSpacePaths(nodes);
+    const boundId=boundAlertSpaceId(field,paths);
+    let pickedId=paths.has(boundId)?boundId:'';
+    const dialog=document.createElement('dialog');
+    dialog.className='alert-space-dialog';
+    dialog.setAttribute('aria-labelledby','alert-space-picker-title');
+    function treeHTML(items){
+      return '<ul class="alert-space-tree">'+items.map(node=>
+        `<li><label title="${cfg2Esc(paths.get(node.id))}"><input class="cfg2-cb" type="radio" name="alert-space-option" value="${cfg2Esc(node.id)}"${pickedId===node.id?' checked':''}><span>${cfg2Esc(node.name)}</span></label>${node.children?.length?treeHTML(node.children):''}</li>`
+      ).join('')+'</ul>';
+    }
+    dialog.innerHTML='<h2 id="alert-space-picker-title" class="alert-space-dialog-header">选择预警空间</h2>'+
+      '<div class="alert-space-dialog-tree">'+(nodes.length?treeHTML(nodes):'暂无空间，请在系统设置 → 企业设置 → 管理空间中新增。')+'</div>'+
+      '<footer class="alert-space-dialog-footer"><span role="status"></span><button type="button" class="cfg2-btn" data-clear>清空选择</button><button type="button" class="cfg2-btn" data-cancel>取消</button><button type="button" class="cfg2-btn alert-space-confirm" data-confirm>确定</button></footer>';
+    const count=dialog.querySelector('[role="status"]');
+    const clear=dialog.querySelector('[data-clear]');
+    const updateCount=()=>{
+      count.textContent=pickedId?'已选 1 个空间':'尚未选择空间';
+      clear.disabled=!pickedId;
+    };
+    dialog.addEventListener('change',event=>{
+      const input=event.target;
+      if(!input.matches('input[name="alert-space-option"]:checked')) return;
+      pickedId=input.value;
+      updateCount();
+    });
+    clear.onclick=()=>{
+      const input=dialog.querySelector('input[name="alert-space-option"]:checked');
+      if(input) input.checked=false;
+      pickedId='';
+      updateCount();
+      dialog.querySelector('[data-confirm]').focus();
+    };
+    dialog.querySelector('[data-cancel]').onclick=()=>dialog.close();
+    dialog.querySelector('[data-confirm]').onclick=()=>{
+      field.alertSpaceBinding={enabled:true,spaceIds:pickedId?[pickedId]:[]};
+      onConfirm();
+      dialog.close();
+    };
+    dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+    updateCount();
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  }
   function renderConfig(){
     const body=document.getElementById('configBody');
     const ctx=document.getElementById('cfgContext');
@@ -3776,12 +3961,15 @@
     }
     const f=activeField();
     ctx.textContent = isCreating ? '' : '控件：'+f.label;
-    if(V2PANELS[f.type]){ body.innerHTML=V2PANELS[f.type][0](f); V2PANELS[f.type][1](f); return; }
-    let html = `<div class="mb-3 pb-3 border-b border-gray-100 flex items-center gap-2 text-sm font-semibold text-gray-700"><i class="fas ${CONTROL_DEFS[f.type].icon} text-[#165DFF]"></i>${CONTROL_DEFS[f.type].label} · 字段配置</div>`;
-    html += renderCommon(f);
-    html += renderSpecific(f);
-    body.innerHTML = html;
-    bindFieldEvents(f);
+    const panel=V2PANELS[f.type];
+    if(panel){
+      body.innerHTML=panel[0](f);
+      panel[1](f);
+    }else{
+      body.innerHTML=`<div class="mb-3 pb-3 border-b border-gray-100 flex items-center gap-2 text-sm font-semibold text-gray-700"><i class="fas ${CONTROL_DEFS[f.type].icon} text-[#165DFF]"></i>${CONTROL_DEFS[f.type].label} · 字段配置</div>`+renderCommon(f)+renderSpecific(f);
+      bindFieldEvents(f);
+    }
+    appendAlertSpaceConfig(body,f);
   }
   function setRightTab(t){ rightTab=t; if(t==='view'){ selectedId=null; selectedSub=null; } renderConfig(); }
   // 表单配置标签：处于字段下钻态时点击返回表单根配置，否则进入表单配置模块
@@ -4843,9 +5031,10 @@
      草稿 → 仍保持草稿；已发布 → 标记为「待发布修改」（线上版本不变，黄条提示）。
      新表单（未入列表）→ 首次保存即写入列表，状态为草稿 v0。 */
   function saveForm(){
+    if(!checkWorksheetFields(fields)) return false;
     let f=currentForm();
     if(!f){
-      const id='form'+Date.now();
+      const id=worksheetScope?worksheetScope.newId('form'):'form'+Date.now();
       f={ id, name:formName||'未命名表单', status:'草稿', version:0, publishedAt:'', publishedBy:'', hasUnpublished:false,
           updatedAt:todayStr(), cat:formConfig.category||'未分类',
           creator:'产品同学', createdAt:todayStr(), refs:[],
@@ -4856,19 +5045,22 @@
       f.updatedAt=todayStr(); f.cat=formConfig.category||'未分类';
       if(f.status==='已发布') f.hasUnpublished=true;   // 线上版本保持不变，仅标记有未发布修改
     }
+    if(!persistWorksheets(f.id)) return false;
     isCreating=false;
     renderFormTable(); refreshDesignerChrome();
     const isPublished = f.status==='已发布';
     alert('已保存「'+(formName||'未命名表单')+'」\n'+(isPublished?'（已发布表单：修改已存为待发布草稿，发布后生效）':'（状态：草稿，未被他人提交）'));
+    return true;
   }
   /* 发布：版本 +1，快照当前设计为线上锁定版本，状态变「已发布」 */
   function publishForm(){
+    if(!checkWorksheetFields(fields)) return;
     const name=(formName||'').trim();
     if(!name){ alert('请先填写表单名称，再发布。'); return; }
     const dup=SAMPLE_FORMS.find(x=>x.name.trim()===name && x.id!==currentFormId);
     if(dup){ alert('已存在同名表单「'+name+'」（'+(dup.status||'')+'），表单名称需唯一，请修改名称后再发布。'); return; }
     let f=currentForm();
-    if(!f){ saveForm(); f=currentForm(); }              // 未保存过则先落库再发布
+    if(!f){ if(!saveForm()) return; f=currentForm(); }  // 未保存过则先落库再发布
     if(!f) return;
     // 版本号规则（最终结论）：
     // ① 首次发布（此前从未发布过，version=0）→ 生成 v1；
@@ -4893,6 +5085,7 @@
       const ex=(f.versions||[]).find(v=>v.version===f.version);
       if(ex){ ex.time=f.publishedAt; ex.publisher=f.publishedBy; ex.note='内容无变化，重新发布（版本号保持 v'+f.version+'）'; }
     }
+    if(!persistWorksheets(f.id)) return;
     renderFormTable(); refreshDesignerChrome();
     alert('发布成功！当前线上版本 v'+f.version+'，表单已可被全员提交。\n（该版本 schema 已锁定，历史数据按版本渲染）');
   }
@@ -4900,6 +5093,7 @@
   function unpublishForm(){
     const f=currentForm(); if(!f) return;
     f.status='草稿'; f.hasUnpublished=false;
+    if(!persistWorksheets()) return;
     renderFormTable(); refreshDesignerChrome();
     alert('已下架。表单停止接收提交；历史数据（至 v'+f.version+'）保留可查。\n如需重新上线，点击「发布」生成新版本。');
   }
@@ -4954,11 +5148,13 @@
     const f=currentForm(); if(!f) return;
     const s=(f.versions||[]).find(x=>x.version===v); if(!s) return;
     if(!s.fields || !s.fc){ alert('该历史版本未保存结构快照，无法恢复。'); return; }
+    if(!checkWorksheetFields(s.fields)) return;
     if(!confirm('确认恢复历史版本 v'+v+'？\n将把当前表单内容替换为该版本内容并重新发布，版本号保持 v'+v+'，不生成新版本。')) return;
     f.name=s.name||f.name; f.cat=s.cat||f.cat; f.icon=s.icon||f.icon;
     f.fc=JSON.parse(JSON.stringify(s.fc)); f.fields=JSON.parse(JSON.stringify(s.fields));
     f.version=v; f.status='已发布'; f.hasUnpublished=false;
     f.publishedAt=s.time||f.publishedAt; f.publishedBy=s.publisher||f.publishedBy; f.updatedAt=todayStr();
+    if(!persistWorksheets(f.id)) return;
     formName=f.name; formConfig=JSON.parse(JSON.stringify(f.fc)); ensureViews({fc:formConfig});
     fields=JSON.parse(JSON.stringify(f.fields)); selectedId=null; formViewingVersion=null;
     currentViewId=(formConfig.views.find(x=>x.isDefault)||formConfig.views[0]).id;
@@ -5657,6 +5853,7 @@
 
   /* ===================== 初始化 ===================== */
   function init(){
+    prepareScopedWorksheets();
     // 规范化：为示例表单补齐 版本 / 发布信息 / 版本历史
     SAMPLE_FORMS.forEach(f=>{
       if(f.version==null) f.version = (f.status==='已发布')?1:0;
@@ -5769,7 +5966,10 @@ ___SCEND___
     .node-dragging { cursor:grabbing; opacity:.9; }
 
     /* ===== 画布与连线（SVG） ===== */
-    #flowCanvas { position:relative; overflow:hidden; min-width:640px; }
+    #flowScroll { display:flex; flex-direction:column; min-width:0; min-height:0; overflow:auto; }
+    #flowScroll > :first-child { flex:none; left:0; }
+    #flowCanvasArea { display:flex; flex:1 0 auto; flex-direction:column; min-width:var(--flow-canvas-min-width,640px); }
+    #flowCanvas { position:relative; flex:1 0 auto; width:100%; min-height:640px; overflow:hidden; }
     #edgesSvg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:5; }
     #nodeLayer { position:absolute; inset:0; z-index:10; pointer-events:none; }
     #edgeLabelLayer { position:absolute; inset:0; pointer-events:none; z-index:12; }
@@ -5936,16 +6136,15 @@ ___SCEND___
                 <span class="text-xs font-medium text-gray-500">拖拽添加节点：</span>
                 <div class="tool-pill approval" draggable="true" ondragstart="dragTool(event,'approval')" ondragend="dragToolEnd(event)"><i class="fas fa-check text-[#165DFF]"></i>审批节点</div>
                 <div class="tool-pill cc" draggable="true" ondragstart="dragTool(event,'cc')" ondragend="dragToolEnd(event)"><i class="fas fa-paper-plane text-[#7c5cff]"></i>抄送节点</div>
-                <span class="text-[11px] text-gray-400">拖到画布任意位置释放；从节点下方连接点拖拽到另一节点上方连接点即可连线；点击连线配置流转条件</span>
+                <span class="text-[11px] text-gray-400" data-proto-id="5">拖到画布任意位置释放；拖拽连接点即可连线；点击空白处配置流程，点击连线设置条件或按 Delete 删除</span>
               </div>
-              <div class="p-8">
-                <div id="flowCanvas" class="proto-element mx-auto bg-white border border-dashed border-gray-300 rounded-lg relative" data-proto-id="2" style="width:100%; max-width:920px; min-height:640px; height:640px;" ondragover="allowDrop(event)" ondrop="dropTool(event)">
+              <div id="flowCanvasArea">
+                <div id="flowCanvas" class="proto-element bg-white" data-proto-id="2" ondragover="allowDrop(event)" ondrop="dropTool(event)">
                   <div class="proto-element" data-proto-id="4" style="position:absolute; top:6px; right:8px; width:10px; height:10px; opacity:0; pointer-events:none; z-index:2"></div>
                   <svg id="edgesSvg"></svg>
                   <div id="nodeLayer"></div>
                   <div id="edgeLabelLayer"></div>
                 </div>
-                <div class="mt-4 text-center text-[11px] text-gray-400" data-proto-id="5"><i class="fas fa-hand-pointer mr-1"></i>点击空白配置整个流程；点击节点编辑节点；从节点<b>下方连接点</b>拖拽到另一节点<b>上方连接点</b>画线；点击连线设置流转条件或按 Delete 删除</div>
               </div>
             </main>
 
@@ -6186,6 +6385,26 @@ ___SCEND___
     { id:'f2', name:'费用报销单', icon:'fa-money-bill-wave', fields:[{fieldName:'amount',label:'报销金额'},{fieldName:'costType',label:'费用类型'},{fieldName:'remark',label:'备注'}] },
     { id:'f3', name:'员工信息登记', icon:'fa-id-card', fields:[{fieldName:'dept',label:'部门'},{fieldName:'level',label:'职级'},{fieldName:'member',label:'员工'}] }
   ];
+  const configuredFlowApp=window.parent.__hostLowCodeRequest?.module==='flow' ? window.parent.__hostLowCodeRequest.configurationAppId : null;
+  const flowScope=configuredFlowApp ? window.top.__workbenchAppConfiguration : null;
+  function prepareScopedFlows(){
+    if(!flowScope) return;
+    const aliases={f1:'form1',f2:'form2',f3:'form3'};
+    const catalog=flowScope.worksheets(configuredFlowApp);
+    FORMS.splice(0,FORMS.length,...catalog.map(form=>({id:form.id,name:form.name,icon:form.fc?.icon||'fa-file-alt',fields:form.fields,status:form.status})));
+    FLOWS=flowScope.read('flow',configuredFlowApp,FLOWS.map(flow=>({...flow,formId:aliases[flow.formId]||flow.formId,
+      versions:(flow.versions||[]).map(version=>({...version,formId:aliases[version.formId]||version.formId}))})));
+  }
+  function persistFlows(changedId){
+    if(!flowScope) return true;
+    try{flowScope.write('flow',configuredFlowApp,FLOWS,changedId);return true;}
+    catch(error){alert(error.message);return false;}
+  }
+  function checkFlowWorksheet(formId){
+    if(!flowScope) return !!FORM(formId);
+    if(!flowScope.worksheet(configuredFlowApp,formId)){ alert('只可关联当前应用的工作表。'); return false; }
+    return true;
+  }
   const MEMBERS=['张三(产品)','李四(研发)','王五(HR)','赵六(财务)','钱七(总监)'];
   const ROLES=['产品','研发','HR','财务','部门总监','CEO'];
   const DEPTS=['产品部','研发部','财务部','人事部','市场部'];
@@ -6345,7 +6564,7 @@ ___SCEND___
     // 逻辑：被应用菜单/流程任务引用的流程禁止删除（与工作表单一致），须先解除引用处再删除
     if(f.refs && f.refs.length){ alert('此流程已被引用，不可删除。'); return; }
     if(!confirm('确定要删除草稿流程「'+f.name+'」吗？\n删除后该草稿流程将不可恢复。')) return;
-    FLOWS.splice(idx,1); renderFlowTable();
+    FLOWS.splice(idx,1); if(persistFlows()) renderFlowTable();
   }
   /* 引用情况弹窗（与工作表单一致：按 refs 数组统计并展示引用来源） */
   function showFlowRefs(id){
@@ -6369,7 +6588,7 @@ ___SCEND___
     const kw=(document.getElementById('instSearch')?document.getElementById('instSearch').value:'').trim();
     const st=document.getElementById('instStatus')?document.getElementById('instStatus').value:'';
     const app=document.getElementById('instApp')?document.getElementById('instApp').value:'';
-    const rows=FLOW_INSTANCES.filter(function(s){return (!kw||(s.flowName.indexOf(kw)>=0||s.initiator.indexOf(kw)>=0))&&(!st||s.status===st)&&(!app||s.appName===app);});
+    const rows=FLOW_INSTANCES.filter(function(s){return (!flowScope||FLOWS.some(flow=>flow.id===s.flowId))&&(!kw||(s.flowName.indexOf(kw)>=0||s.initiator.indexOf(kw)>=0))&&(!st||s.status===st)&&(!app||s.appName===app);});
     tb.innerHTML = rows.length? rows.map(function(s){
       return '<tr class="border-t border-gray-100 hover:bg-[#165DFF]/5 cursor-pointer" onclick="openInstanceDetail(\''+s.id+'\')">'+
         '<td class="px-4 py-3 font-medium text-gray-800">'+s.id+'</td>'+
@@ -6833,18 +7052,18 @@ ___SCEND___
 
   /* ===================== 新建流程：选表单 ===================== */
   function openNewFlow(){
-    pickedFormId = FORMS[0].id;
+    pickedFormId = FORMS.find(form=>!flowScope || form.status==='已发布')?.id||'';
     const s = g('formSearchInput'); if(s) s.value='';
     renderFormPickList('');
     openModal('newFlowModal');
   }
   function renderFormPickList(query){
     const q = (query||'').trim().toLowerCase();
-    const items = FORMS.filter(f=>f.name.toLowerCase().includes(q));
+    const items = FORMS.filter(f=>(!flowScope || f.status==='已发布') && f.name.toLowerCase().includes(q));
     g('formPickList').innerHTML = items.map(f=>`
       <label class="flex items-center gap-3 p-3 border rounded-lg cursor-pointer hover:border-[#165DFF] ${f.id===pickedFormId?'border-[#165DFF] bg-blue-50':'border-gray-200'}" onclick="pickForm('${f.id}')">
         <i class="fas ${f.icon} text-[#165DFF]"></i>
-        <div class="flex-1"><div class="text-sm font-medium text-gray-800">${f.name}</div><div class="text-xs text-gray-400">${f.fields.length} 个字段</div></div>
+        <div class="flex-1"><div class="text-sm font-medium text-gray-800">${escapeHTML(f.name)}</div><div class="text-xs text-gray-400">${f.fields.length} 个字段</div></div>
         <input type="radio" name="pickForm" ${f.id===pickedFormId?'checked':''} class="text-[#165DFF]">
       </label>`).join('');
     g('formPickEmpty').classList.toggle('hidden', items.length>0);
@@ -6852,7 +7071,10 @@ ___SCEND___
   function pickForm(id){ pickedFormId=id; filterFormPickList(); }
   function filterFormPickList(){ renderFormPickList(g('formSearchInput').value); }
   function confirmNewFlow(){
-    const id='p_'+Date.now();
+    if(!FORM(pickedFormId) || (flowScope && flowScope.worksheet(configuredFlowApp,pickedFormId)?.status!=='已发布')){
+      alert('请选择当前应用内已发布的工作表。'); return;
+    }
+    const id=flowScope?flowScope.newId('flow'):'p_'+Date.now();
     const flow={ id, name:'未命名流程', formId:pickedFormId, category:'approval', status:'草稿', version:0, hasUnpublished:false,
       desc:'', icon:FORM(pickedFormId).icon, allowRecall:true, recallHours:24, recallUnit:'hour', viewScope:'all', viewRoles:[], printable:true, codeRule:'', versions:[],
       nodes:[ nodeStart(), nodeEnd() ] };
@@ -6868,7 +7090,7 @@ ___SCEND___
     currentFlowId=id; selectedNodeId=null; selectedEdgeId=null; viewingVersion=null;
     const f=currentFlow();
     g('flowNameInput').value=f.name;
-    g('bindFormName').textContent = FORM(f.formId).name;
+    g('bindFormName').textContent = FORM(f.formId)?.name||'工作表不可用';
     showView('designer'); updateHeader(); renderCanvas(); renderConfig();
   }
   function onFlowNameChange(){ const f=currentFlow(); if(f){ f.name=g('flowNameInput').value; } }
@@ -6905,10 +7127,12 @@ ___SCEND___
     layer.innerHTML=html;
     const ll=g('edgeLabelLayer');
     ll.innerHTML = f.edges.map(e=>edgeLabelHTML(e)).join('');
-    // 自适应画布高度
-    let maxY=0; f.nodes.forEach(n=>{ if((n.y||0)>maxY) maxY=n.y; });
-    const need = maxY + 170;
-    g('flowCanvas').style.height = Math.max(640, need) + 'px';
+    // Keep the full diagram reachable if the editor is resized.
+    const points = [...f.nodes, ...f.edges.map(edge=>edge.bend).filter(Boolean)];
+    const maxX = Math.max(0, ...points.map(point=>point.x||0));
+    const maxY = Math.max(0, ...points.map(point=>point.y||0));
+    g('flowCanvasArea').style.setProperty('--flow-canvas-min-width', Math.max(640, maxX + 230) + 'px');
+    g('flowCanvas').style.minHeight = Math.max(640, maxY + 170) + 'px';
     setTimeout(()=>{ drawNodeEdges(); }, 0);
     setTimeout(()=>{ if(!viewingVersion) updateHeader(); },0);
   }
@@ -7433,7 +7657,7 @@ ___SCEND___
     g('configBody').innerHTML = `
       <div class="flex items-center gap-2 mb-3"><i class="fas fa-cog text-[#165DFF]"></i><h3 class="text-sm font-bold text-gray-800">流程属性</h3></div>
       ${row('流程名称', `<input id="fc_name" class="form-input w-full border border-gray-300 rounded-md px-2.5 py-1.5 text-sm" ${inp(f.name)}>`, '流程的显示名称，出现在发起入口与待办列表。')}
-      ${row('关联表单', `<div class="flex items-center gap-2 px-2.5 py-1.5 border border-gray-200 rounded-md bg-gray-50 text-sm text-gray-600"><i class="fas ${FORM(f.formId).icon} text-[#165DFF]"></i>${FORM(f.formId).name}<span class="text-[11px] text-gray-400 ml-auto">1:1 绑定</span></div>`, '流程与表单一对一绑定，一经发布锁定；表单字段用于审批人、字段权限与流转条件。')}
+      ${row('关联表单', `<div class="flex items-center gap-2 px-2.5 py-1.5 border border-gray-200 rounded-md bg-gray-50 text-sm text-gray-600"><i class="fas ${FORM(f.formId)?.icon||'fa-file'} text-[#165DFF]"></i>${escapeHTML(FORM(f.formId)?.name||'工作表不可用')}<span class="text-[11px] text-gray-400 ml-auto">1:1 绑定</span></div>`, '流程与表单一对一绑定，一经发布锁定；表单字段用于审批人、字段权限与流转条件。')}
       ${row('流程描述', `<textarea id="fc_desc" rows="2" class="form-input w-full border border-gray-300 rounded-md px-2.5 py-1.5 text-sm resize-none" placeholder="如：员工请假线上审批">${f.desc||''}</textarea>`, '对流程用途的补充说明，便于协作者理解。')}
       ${row('流程分类', select('fc_category',[['approval','审批流程'],['task','任务流程'],['data','数据流程'],['notice','知会流程'],['other','其他']], f.category||'approval'), '用于在流程库中按类型归档与检索，便于管理员从分类维度管理和筛选流程（如「审批/任务/数据」等）。')}
       ${iconRow(f)}
@@ -7735,9 +7959,11 @@ ___SCEND___
   }
   function saveFlow(){
     const f=currentFlow(); if(!f) return;
+    if(!checkFlowWorksheet(f.formId)) return;
     if(f.status!=='已发布'){ f.status='草稿'; if(f.version===0) f.version=0; }
     else { f.hasUnpublished=true; }
     f.publishedAt=f.publishedAt||'—';
+    if(!persistFlows(f.id)) return;
     updateHeader(); renderFlowTable();
     alert('已保存流程「'+f.name+'」\n共 '+f.nodes.length+' 个节点（演示）');
   }
@@ -7748,6 +7974,8 @@ ___SCEND___
   }
   function publishFlow(){
     const f=currentFlow(); if(!f) return;
+    if(!checkFlowWorksheet(f.formId)) return;
+    if(flowScope && flowScope.worksheet(configuredFlowApp,f.formId)?.status!=='已发布'){alert('请先发布绑定的工作表。');return;}
     // 逻辑：流程名称全局唯一，重复则拦截（与工作表单一致）
     if(FLOWS.some(function(x){return x.id!==f.id && x.name===f.name;})){ alert('流程名称「'+f.name+'」已存在，请修改名称后再发布。'); return; }
     const maxV=(f.versions&&f.versions.length)?Math.max.apply(null, f.versions.map(s=>s.v)):(f.version||0);
@@ -7755,6 +7983,7 @@ ___SCEND___
     f.version=maxV+1; f.status='已发布'; f.hasUnpublished=false; f.publishedAt=new Date().toISOString().slice(0,10); f.publishedBy='产品同学';
     if(!f.versions) f.versions=[];
     f.versions.push(snapshotOf(f));
+    if(!persistFlows(f.id)) return;
     updateHeader(); renderFlowTable(); renderCanvas();
     alert('已发布：'+f.name+' v'+f.version+'（线上锁定版本生效）');
   }
@@ -7762,6 +7991,7 @@ ___SCEND___
     const f = id?FLOWS.find(x=>x.id===id):currentFlow(); if(!f) return;
     if(!confirm('确认下架流程「'+f.name+'」？\n下架后停止接收发起，历史数据保留。')) return;
     f.status='草稿'; f.hasUnpublished=false;
+    if(!persistFlows()) return;
     if(currentFlowId===f.id) updateHeader();
     renderFlowTable();
   }
@@ -7772,8 +8002,9 @@ ___SCEND___
     const newNodes=f.nodes.map(n=>{ const c=JSON.parse(JSON.stringify(n)); const nid='n_'+Date.now()+'_'+Math.random().toString(36).slice(2,6); idMap[n.id]=nid; c.id=nid; return c; });
     const newEdges=f.edges.map(e=>{ const c=JSON.parse(JSON.stringify(e)); c.id='e_'+Date.now()+'_'+Math.random().toString(36).slice(2,6); c.from=idMap[e.from]; c.to=idMap[e.to]; c.bend=undefined; return c; });
     const nf=JSON.parse(JSON.stringify(f));
-    nf.id='p_'+Date.now(); nf.name=f.name+' 副本'; nf.status='草稿'; nf.version=0; nf.hasUnpublished=false; nf.publishedAt='—'; nf.versions=[]; nf.nodes=newNodes; nf.edges=newEdges;
-    FLOWS.push(nf); renderFlowTable();
+    nf.id=flowScope?flowScope.newId('flow'):'p_'+Date.now(); nf.name=f.name+' 副本'; nf.status='草稿'; nf.version=0; nf.hasUnpublished=false; nf.publishedAt='—'; nf.versions=[]; nf.refs=[]; nf.nodes=newNodes; nf.edges=newEdges;
+    if(!checkFlowWorksheet(nf.formId)) return;
+    FLOWS.push(nf); if(persistFlows(nf.id)) renderFlowTable();
   }
 
   /* ===================== 版本历史 ===================== */
@@ -7812,12 +8043,14 @@ ___SCEND___
   function restoreVersion(v){
     const f=currentFlow(); if(!f) return;
     const s=(f.versions||[]).find(x=>x.v===v); if(!s) return;
+    if(flowScope && flowScope.worksheet(configuredFlowApp,s.formId)?.status!=='已发布'){alert('请先发布该版本绑定的工作表。');return;}
     if(!confirm('确认恢复历史版本 v'+v+'？\n将把当前流程内容替换为该版本内容并重新发布，版本号保持 v'+v+'，不生成新版本。')) return;
     f.name=s.name; f.desc=s.desc; f.icon=s.icon; f.formId=s.formId;
     f.allowRecall=s.allowRecall; f.recallHours=s.recallHours; f.recallUnit=s.recallUnit;
     f.nodes=JSON.parse(JSON.stringify(s.nodes)); f.edges=JSON.parse(JSON.stringify(s.edges));
     f.version=v; f.status='已发布'; f.hasUnpublished=false;
     f.publishedAt=s.publishedAt; f.publishedBy=s.publishedBy;
+    if(!persistFlows(f.id)) return;
     selectedNodeId=null; selectedEdgeId=null;
     closeModal('versionsModal');
     updateHeader(); renderFlowTable(); renderCanvas(); renderConfig();
@@ -7867,6 +8100,7 @@ ___SCEND___
 
   /* ===================== 初始化 ===================== */
   function init(){
+    prepareScopedFlows();
     orgInitExpand();
     renderFlowTable(); renderCanvas();
     drawConnections(); bindHover();
@@ -7927,6 +8161,14 @@ ___SCEND___
   .app-icon-item{display:flex;flex-direction:column;align-items:center;gap:5px;padding:10px 4px;border:1px solid #eaecef;border-radius:9px;cursor:pointer;color:#4e5969;}
   .app-icon-item:hover{border-color:#165DFF;color:#165DFF;background:#f7faff;}
   .app-icon-item.on{border-color:#165DFF;background:#eff4ff;color:#165DFF;}
+  .app-detail-header{margin-bottom:14px}
+  .app-detail-back{display:inline-flex;min-height:32px;align-items:center;gap:6px;margin-bottom:6px;padding:0;border:0;background:transparent;color:#536477;cursor:pointer;font-size:12px}
+  .app-detail-back:hover{color:#165DFF;text-decoration:underline;text-underline-offset:3px}
+  .app-detail-back:focus-visible{outline:2px solid #165DFF;outline-offset:3px;border-radius:3px}
+  .app-detail-back i{font-size:10px}
+  .app-detail-identity{display:flex;align-items:center;gap:10px}
+  .app-detail-identity .icon-box{width:35px;height:35px;flex:none;background:#e8effe;color:#165DFF;font-size:15px}
+  .app-detail-identity h2{min-width:0;margin:0;color:#1f2d3d;font-size:18px;font-weight:650;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -8029,6 +8271,25 @@ let APPS=[
     ]},
   ]},
 ];
+const applicationManager=window.parent.__hostLowCodeRequest?.manageApplications ? window.top.__workbenchAppConfiguration : null;
+if(applicationManager){
+  const fixtures=APPS;
+  APPS=applicationManager.apps().map(app=>{
+    const fixture=fixtures.find(item=>item.id===app.id);
+    const result={icon:{name:'fa-building'},tenantId:'t1',desc:'',status:'published',menus:[],...fixture,...app};
+    if(!app.menus){
+      const aliases={f1:'form1',f2:'form2',f3:'form3'};
+      const remap=list=>list.forEach(menu=>{
+        if(menu.children) remap(menu.children);
+        else if(menu.type==='form') menu.refId=aliases[menu.refId]||menu.refId;
+        else if(menu.type==='task'&&menu.refId==='t1'){menu.refId='TPL001';menu.name='日常巡检任务';}
+      });
+      remap(result.menus);
+    }
+    return result;
+  });
+}
+let savedApplicationMenu=JSON.stringify(APPS);
 
 // 角色体系：角色组 → 角色（含用户、可分配应用）
 let ROLE_GROUPS=[
@@ -8055,7 +8316,12 @@ function menuItems(m){
   return [];
 }
 function refName(type,id){
-  const list=type==='form'?FORMS:type==='flow'?FLOWS:TASKS;
+  if(applicationManager){
+    const appId=state.appId||state.previewAppId||state.menuAppId;
+    const asset=applicationManager.assetRecords(type,appId).find(item=>item.id===id);
+    return asset?.name||'(素材不可用)';
+  }
+  const list=type==='form'?FORMS:type==='flow'?FLOWS:type==='task'?TASKS:[];
   const r=list.find(x=>x.id===id); return r?r.name:'(已删除素材)';
 }
 function roleById(id){for(const g of ROLE_GROUPS){const r=g.roles.find(x=>x.id===id);if(r)return r;}return null;}
@@ -8071,6 +8337,10 @@ let state={module:'app',appId:null,appTab:'menu',deptId:null,roleId:null,rpTab:'
 /* ===================== 渲染入口 ===================== */
 function switchModule(m){state.module=m;if(m!=='app')state.appId=null;render();}
 function render(){
+  if(applicationManager && JSON.stringify(APPS)!==savedApplicationMenu){
+    try{ applicationManager.saveApps(APPS); savedApplicationMenu=JSON.stringify(APPS); }
+    catch(error){ alert('无法保存应用配置：'+error.message); }
+  }
   document.querySelectorAll('.nav-item').forEach(n=>n.classList.toggle('active',n.dataset.m===state.module));
   const main=document.getElementById('main');
   if(state.module==='app') main.innerHTML=state.appId?renderAppEditor():renderAppList();
@@ -8090,7 +8360,7 @@ function renderAppList(){
       ${APPS.map(a=>`<div class="card p-4 cursor-pointer hover:shadow-md" onclick="openApp('${a.id}')">
         <div class="flex items-center gap-3 mb-2">
           <span class="icon-box" style="background:#165DFF22;color:#165DFF"><i class="fas ${a.icon.name||'fa-th-large'}"></i></span>
-          <div><div class="font-bold">${a.name}</div><div class="text-[11px] text-gray-400">${a.desc||'—'}</div></div>
+          <div><div class="font-bold">${esc(a.name)}</div><div class="text-[11px] text-gray-400">${esc(a.desc||'—')}</div></div>
           <span class="ml-auto text-[11px] px-2 py-0.5 rounded ${a.status==='published'?'bg-green-100 text-green-600':'bg-gray-100 text-gray-400'}">${a.status==='published'?'已发布':'草稿'}</span>
         </div>
         <div class="text-[12px] text-gray-500">菜单数：${countMenus(a.menus)}</div>
@@ -8099,20 +8369,38 @@ function renderAppList(){
   </div>`;
 }
 function openApp(id){state.appId=id;render();}
+function returnToAppCenter(){state.appId=null;state.previewMenuId=null;render();}
 function renderAppEditor(){
   const a=APPS.find(x=>x.id===state.appId);
   const tab=state.appTab||'menu';
   return `<div>
-    <div class="flex items-center gap-2 mb-3 text-[12px] text-gray-400"><a onclick="state.appId=null;render()" class="cursor-pointer hover:text-[#165DFF]">应用中心</a> / <span class="text-gray-700">${a.name}</span></div>
-    <div class="flex items-center gap-3 mb-3">
-      <span class="icon-box text-xl" style="background:#165DFF22;color:#165DFF"><i class="fas ${a.icon.name||'fa-th-large'}"></i></span>
-      <div><div class="font-bold text-lg">${a.name}</div><div class="text-[11px] text-gray-400">应用中心 · 菜单与信息配置</div></div>
-    </div>
+    <header class="app-detail-header">
+      <button type="button" class="app-detail-back" onclick="returnToAppCenter()"><i class="fas fa-chevron-left" aria-hidden="true"></i>返回应用中心</button>
+      <div class="app-detail-identity">
+        <span class="icon-box" aria-hidden="true"><i class="fas ${esc(a.icon.name||'fa-th-large')}"></i></span>
+        <h2>${esc(a.name)}</h2>
+      </div>
+    </header>
     <div class="flex gap-1 border-b border-gray-100 mb-4">
+      <div class="tab" role="button" tabindex="0" onclick="openApplicationWorkspace()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openApplicationWorkspace()}">页面管理</div>
       <div class="tab ${tab==='menu'?'active':''}" onclick="state.appTab='menu';render()">菜单管理</div>
       <div class="tab ${tab==='info'?'active':''}" onclick="state.appTab='info';render()">基本信息</div>
     </div>
-    ${tab==='menu'?renderAppMenuTab(a):renderAppInfoTab(a)}
+    ${tab==='page'?renderAppPageTab(a):tab==='menu'?renderAppMenuTab(a):renderAppInfoTab(a)}
+  </div>`;
+}
+function openApplicationWorkspace(){
+  const app=APPS.find(item=>item.id===state.appId);
+  if(app) window.top.postMessage({type:'open-application-page',appId:app.id},window.location.origin);
+}
+function renderAppPageTab(a){
+  const leaf=firstLeaf(a.menus);
+  return `<div class="card p-4">
+    <div class="flex items-center justify-between gap-3">
+      <div><div class="font-semibold">应用页面</div><div class="text-[12px] text-gray-500 mt-1">查看当前应用菜单及挂载的页面素材。</div></div>
+      <button type="button" class="btn btn-ghost" onclick="state.previewMenuId=null;previewApp('${a.id}')"><i class="fas fa-eye mr-1"></i>预览应用</button>
+    </div>
+    ${leaf?'': '<div class="text-[12px] text-gray-400 mt-4">暂无页面，请先在菜单管理中添加菜单。</div>'}
   </div>`;
 }
 function renderAppMenuTab(a){
@@ -8123,7 +8411,7 @@ function renderAppMenuTab(a){
       <button class="btn btn-ghost text-[12px] ml-auto" onclick="previewApp('${a.id}')"><i class="fas fa-eye mr-1"></i>预览应用</button>
     </div>
     <div class="border rounded-lg p-3 bg-gray-50/50 min-h-[80px]">${menuTree(a,a.menus)}</div>
-    <p class="text-[11px] text-gray-400 mt-2">提示：<b>分组</b>用于归类菜单，可在分组下继续<b>新建子分组</b>或<b>添加菜单</b>；<b>菜单</b>为叶子节点，其下不能再加子菜单。拖拽可调整顺序与层级。挂载<b>表单</b>后运行态自动生成「数据列表」视图，挂载<b>流程</b>后自动生成「发起 / 待办 / 我发起的」入口，挂载<b>任务</b>指向任务中心（均由平台按应用生成，设计时无需逐个配置）。</p>
+    <p class="text-[11px] text-gray-400 mt-2">分组下可新建子分组或添加菜单，拖拽可调整顺序与层级。${applicationManager?'菜单只能挂载本应用已发布的工作表和流程，或已启用的任务和预警。':'菜单支持挂载表单、流程或任务。'}</p>
   </div>`;
 }
 function addMenuGroup(parentId){
@@ -8151,12 +8439,10 @@ function menuTree(a,menus){
       </div>`;
     }
     const items=menuItems(m);
-    const icon=m.type==='form'?'file-alt':(m.type==='flow'?'project-diagram':'clipboard-list');
-    const tag=m.type==='form'?'表单':(m.type==='flow'?'流程':'任务');
+    const {icon,label:tag}=ADD_MENU_TYPES[m.type];
     const chips=items.length?items.map((it,i)=>{
-      const ic=m.type==='form'?'file-alt':(m.type==='flow'?'project-diagram':'clipboard-list');
       const rn=refName(m.type,it.refId);
-      return `<span class="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full bg-[#eff4ff] text-[#165DFF] text-[11px]"><i class="fas fa-${ic}"></i><span class="max-w-[160px] truncate" title="${esc(rn)}">${esc(rn)}</span>${it.viewName&&it.viewName!=='默认视图'?`<span class="text-[10px] text-gray-500">· ${esc(it.viewName)}</span>`:''}<button onclick="event.stopPropagation();delMenuItem('${a.id}','${m.id}',${i})" class="hover:text-red-600 btn-click" title="移除该素材"><i class="fas fa-times"></i></button></span>`;
+      return `<span class="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full bg-[#eff4ff] text-[#165DFF] text-[11px]"><i class="fas fa-${icon}"></i><span class="max-w-[160px] truncate" title="${esc(rn)}">${esc(rn)}</span>${it.viewName&&it.viewName!=='默认视图'?`<span class="text-[10px] text-gray-500">· ${esc(it.viewName)}</span>`:''}<button onclick="event.stopPropagation();delMenuItem('${a.id}','${m.id}',${i})" class="hover:text-red-600 btn-click" title="移除该素材"><i class="fas fa-times"></i></button></span>`;
     }).join(''):'<span class="text-[11px] text-gray-400">暂无素材</span>';
     return `<div class="tree-node" draggable="true" ondragstart="dragMenu('${a.id}','${m.id}')" ondragover="event.preventDefault()" ondrop="dropMenu('${a.id}','${m.id}')">
       <div class="flex items-center gap-2 py-1">
@@ -8172,7 +8458,10 @@ function menuTree(a,menus){
   }).join('');
 }
 /* 添加菜单向导：先填名称 → 选类型（表单/流程/任务） → 从已发布素材中多选；一次生成一个菜单，下面挂多个素材。menuId 不为空时为「向已有菜单追加素材」。 */
-const ADD_MENU_TYPES={form:{label:'表单',list:()=>FORMS},flow:{label:'流程',list:()=>FLOWS},task:{label:'任务',list:()=>TASKS}};
+const ADD_MENU_TYPES={
+  form:{label:'工作表',icon:'file-alt',list:()=>FORMS}, flow:{label:'流程',icon:'project-diagram',list:()=>FLOWS},
+  task:{label:'任务',icon:'clipboard-list',list:()=>TASKS}, warning:{label:'预警',icon:'bell',list:()=>[]}
+};
 let _addm={appId:null,parentId:null,menuId:null,name:'',type:'form',query:'',cat:'',sel:[]};
 /* 同应用级去重辅助：汇总某应用所有菜单节点已挂载的素材 refId（跨菜单） */
 function allAppRefs(a){
@@ -8194,7 +8483,11 @@ function openAppendMenuItem(appId,menuId){
   _addm={appId,parentId:null,menuId,name:m.name,type:m.type,query:'',cat:'',sel:[]};
   renderAddMenu();
 }
-function addMenuAssets(type){ return ADD_MENU_TYPES[type].list().filter(x=>!x.status||x.status==='published'); }
+function addMenuAssets(type){
+  return applicationManager
+    ? applicationManager.assets(type,_addm.appId).map(x=>({...x,cat:x.cat||x.category}))
+    : ADD_MENU_TYPES[type].list().filter(x=>!x.status||x.status==='published');
+}
 function renderAddMenu(){
   const meta=ADD_MENU_TYPES[_addm.type];
   const locked=_addm.menuId!=null;
@@ -8202,7 +8495,7 @@ function renderAddMenu(){
   const existMenu=locked?findMenu(a,_addm.menuId):null;
   const title=locked?`向「${existMenu?existMenu.name:'该菜单'}」追加素材`:(`添加菜单${_addm.parentId?'（到分组）':''}`);
   let items=addMenuAssets(_addm.type);
-  const taken=allAppRefs(a); // 同应用内已挂素材（跨菜单）
+  const taken=applicationManager ? new Set(menuItems(existMenu).map(item=>item.refId)) : allAppRefs(a);
   items=items.filter(x=>!taken.has(x.id)); // 同应用素材不可重复挂载：清单过滤已挂
   const q=_addm.query.trim().toLowerCase();
   if(q) items=items.filter(x=>x.name.toLowerCase().includes(q));
@@ -8219,17 +8512,15 @@ function renderAddMenu(){
     </div>
     ${x.desc?`<div class="text-[11px] text-gray-400 mt-0.5 pl-6">${esc(x.desc)}</div>`:''}
   </div>`;
-  }).join('') || '<div class="text-[12px] text-gray-400 py-2">没有匹配的已发布素材</div>';
+  }).join('') || '<div class="text-[12px] text-gray-400 py-2">没有符合条件的素材</div>';
   openModal(`<div class="font-bold mb-3">${esc(title)}</div>
     <div class="field"><label>菜单名称</label><input id="am_name" value="${esc(_addm.name)}" ${locked?'disabled style="background:#f7f8fa;color:#86909c;cursor:not-allowed;"':'oninput="amName(this.value)"'}${locked?'':'placeholder="如：岗位职责排查集"'}>
       ${locked?'<div class="text-[11px] text-gray-400 mt-1">追加模式下不可修改菜单名称。</div>':''}
     </div>
     <div class="field"><label>菜单类型</label><select id="am_type" ${locked?'disabled style="background:#f7f8fa;color:#86909c;cursor:not-allowed;"':'onchange="amType(this.value)"'}>
-      <option value="form" ${_addm.type==='form'?'selected':''}>表单</option>
-      <option value="flow" ${_addm.type==='flow'?'selected':''}>流程</option>
-      <option value="task" ${_addm.type==='task'?'selected':''}>任务</option>
+      ${Object.entries(ADD_MENU_TYPES).filter(([type])=>applicationManager||type!=='warning').map(([type,{label}])=>`<option value="${type}" ${_addm.type===type?'selected':''}>${label}</option>`).join('')}
     </select></div>
-    <div class="field"><label>选择${esc(meta.label)}（已发布，可多选）</label>
+    <div class="field"><label>选择${esc(meta.label)}（${applicationManager?'仅当前应用，':''}${['task','warning'].includes(_addm.type)&&applicationManager?'已启用':'已发布'}，可多选）</label>
       <div class="flex gap-2 mb-2">
         <input placeholder="搜索名称…" value="${esc(_addm.query)}" oninput="amQuery(this.value)" style="flex:1;min-width:0">
         ${cats.length?`<select onchange="amCat(this.value)" style="width:auto"><option value="">全部类型</option>${cats.map(c=>`<option value="${esc(c)}" ${_addm.cat===c?'selected':''}>${esc(c)}</option>`).join('')}</select>`:''}
@@ -8247,8 +8538,16 @@ function pickAddMenu(id){const i=_addm.sel.indexOf(id);if(i>=0)_addm.sel.splice(
 function doAddMenu(){
   const a=APPS.find(x=>x.id===_addm.appId); if(!a)return;
   if(!_addm.sel.length){alert('请至少选择一个'+(ADD_MENU_TYPES[_addm.type].label));return;}
+  const available=addMenuAssets(_addm.type);
+  if(applicationManager){
+    try{applicationManager.validateMenuAssets(_addm.type,a.id,_addm.sel);}
+    catch(error){alert(error.message);return;}
+  }
+  if(_addm.sel.some(refId=>!available.some(asset=>asset.id===refId))){
+    alert('只能挂载当前应用中可用的素材。'); return;
+  }
   const newItems=_addm.sel.map(refId=>{
-    const ref=ADD_MENU_TYPES[_addm.type].list().find(x=>x.id===refId); if(!ref)return null;
+    const ref=available.find(x=>x.id===refId); if(!ref)return null;
     const it={refId:ref.id};
     if(_addm.type==='form'&&ref.views&&ref.views.length){ it.viewId=ref.views[0].id; it.viewName=ref.views[0].name; }
     return it;
@@ -8267,7 +8566,7 @@ function doAddMenu(){
     if(!custom){alert('请填写菜单名称');return;}
     if(appMenuNameDup(a,custom)){ alert('同一应用下菜单名称「'+custom+'」已存在，请更换名称。'); return; }
     const taken=allAppRefs(a);
-    const dupRef=_addm.sel.find(id=>taken.has(id));
+    const dupRef=!applicationManager && _addm.sel.find(id=>taken.has(id));
     if(dupRef){ const ref=ADD_MENU_TYPES[_addm.type].list().find(x=>x.id===dupRef); alert('素材「'+(ref?ref.name:'')+'」已在当前应用的其他菜单挂载，不能重复挂载。'); return; }
     const node={id:uid('am'),name:custom,type:_addm.type,items:newItems,roleIds:null};
     if(_addm.parentId){ const p=findMenu(a,_addm.parentId); if(!p){closeModal();return;} p.children=p.children||[]; p.children.push(node); }
@@ -8311,13 +8610,14 @@ function previewApp(appId){
   const typeTag={
     form:'<span class="text-[11px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-600">表单</span>',
     flow:'<span class="text-[11px] px-1.5 py-0.5 rounded bg-[#7c5cff]/10 text-[#7c5cff]">流程</span>',
-    task:'<span class="text-[11px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-600">任务</span>'
+    task:'<span class="text-[11px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-600">任务</span>',
+    warning:'<span class="text-[11px] px-1.5 py-0.5 rounded bg-red-100 text-red-600">预警</span>'
   };
   const content=leaf?(function(){
     const items=menuItems(leaf);
     const tag=typeTag[leaf.type]||'';
-    const cardColor={form:'#165DFF',flow:'#7c5cff',task:'#faad14'};
-    const iconFor=t=>t==='form'?'file-alt':(t==='flow'?'project-diagram':'clipboard-list');
+    const cardColor={form:'#165DFF',flow:'#7c5cff',task:'#faad14',warning:'#cb433b'};
+    const iconFor=t=>ADD_MENU_TYPES[t].icon;
     if(!items.length){
       return `<div class="p-1">
         <div class="flex items-center gap-2 mb-2">${tag}<span class="text-[11px] text-gray-400">暂无挂载素材</span></div>
@@ -8359,8 +8659,7 @@ function previewMenuList(a,menus){
     if(m.type==='folder')return `<div class="mb-1"><div class="text-[12px] font-medium text-gray-500 py-0.5"><i class="fas fa-folder text-amber-500 mr-1"></i>${esc(m.name)}</div><div class="pl-3">${previewMenuList(a,m.children)}</div></div>`;
     const on=state.previewMenuId===m.id;
     const cnt=menuItems(m).length;
-    const icon=m.type==='form'?'file-alt':(m.type==='flow'?'project-diagram':'clipboard-list');
-    const tag=m.type==='form'?'表单':(m.type==='flow'?'流程':'任务');
+    const {icon,label:tag}=ADD_MENU_TYPES[m.type];
     return `<div class="flex items-center gap-2 text-[13px] py-1 px-1 rounded cursor-pointer ${on?'bg-[#eff4ff] text-[#165DFF]':'hover:bg-gray-100'}" onclick="state.previewMenuId='${m.id}';previewApp('${a.id}')"><i class="fas fa-${icon}"></i><span class="flex-1 truncate">${esc(m.name)}</span><span class="text-[10px] text-gray-400">${tag}·${cnt}</span></div>`;
   }).join('');
 }

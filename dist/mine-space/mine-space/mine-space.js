@@ -312,9 +312,29 @@
     return out;
   }
 
-  function orderedPieces(pieces, order, cam) {
+  function componentPaintOrder(pieces) {
+    return Array.from(new Set(pieces.slice().reverse().map(function (p) { return p.id; }))).reverse();
+  }
+  function sceneLayerOrder(layout, levelId) {
+    return layout.layerOrders && Object.prototype.hasOwnProperty.call(layout.layerOrders, levelId) ? layout.layerOrders[levelId] : [];
+  }
+  function orderedPieces(pieces, order, cam, layerOrder) {
     var ground = pieces.filter(function (p) { return p.layer === 0; }).sort(function (a, b) { return a.sub - b.sub || order[a.id] - order[b.id]; });
-    return ground.concat(topo(pieces.filter(function (p) { return p.layer !== 0; }), cam));
+    var automatic = ground.concat(topo(pieces.filter(function (p) { return p.layer !== 0; }), cam));
+    if (!layerOrder || layerOrder.length < 2) return automatic;
+    var groups = new Map();
+    automatic.forEach(function (p) {
+      if (!groups.has(p.id)) groups.set(p.id, []);
+      groups.get(p.id).push(p);
+    });
+    var manual = Array.from(new Set(layerOrder)).filter(function (id) { return groups.has(id); });
+    if (manual.length < 2) return automatic;
+    var overridden = new Set(manual), next = 0, result = [];
+    // Keep new components in their automatic slots; all segments of each component move together.
+    componentPaintOrder(automatic).forEach(function (id) {
+      groups.get(overridden.has(id) ? manual[next++] : id).forEach(function (p) { result.push(p); });
+    });
+    return result;
   }
 
   function thumbSvg(html, bounds, cls, pad) {
@@ -326,6 +346,9 @@
   var DEFAULT_LEVELS = [
     { id: 'surface', name: '地表层', elev: '±0m', kind: 'surface' }
   ];
+
+  function componentGroups(item) { return item && item.groupNames || []; }
+  function inGroup(item, name) { return componentGroups(item).indexOf(name) >= 0; }
 
   function normalizeLayout(l) {
     l = l ? clone(l) : {};
@@ -351,30 +374,60 @@
         if (it.width == null) it.width = P.width;
         if (it.h == null) it.h = P.h;
         if (it.ptype === 'belt' && it.h2 == null) it.h2 = it.h;
-        if (it.name == null) it.name = P.name;
-        if (it.showLabel == null) it.showLabel = it.ptype === 'area' || it.ptype === 'belt' || it.ptype === 'roadway' || it.ptype === 'pipe';
+        if (!it.name) it.name = P.name || it.ptype;
+        if (it.showLabel == null) it.showLabel = true;
       } else {
         var D = SH.map[it.type] || {};
         ['w', 'd', 'h'].forEach(function (f) { if (it[f] == null) it[f] = D[f]; });
         if (it.x == null) it.x = 0;
         if (it.y == null) it.y = 0;
         if (it.rot == null) it.rot = 0;
-        if (it.name == null) it.name = D.name;
-        if (it.showLabel == null) it.showLabel = !!D.zone || it.type === 'sign';
+        if (!it.name) it.name = D.name || it.type;
+        if (it.showLabel == null) it.showLabel = true;
       }
       if (it.zoneId == null) it.zoneId = '';
       if (it.baseRisk == null) it.baseRisk = 0;
+      var names = Array.isArray(it.groupNames) ? it.groupNames.slice() : [];
+      if (typeof it.groupName === 'string') names.push(it.groupName);
+      names = Array.from(new Set(names.filter(function (name) { return typeof name === 'string'; })
+        .map(function (name) { return name.trim(); }).filter(Boolean)));
+      delete it.groupName;
+      if (names.length) it.groupNames = names;
+      else delete it.groupNames;
       return it;
     });
-    return { version: 2, canvas: c, levels: levels, items: items };
+    var result = { version: 2, canvas: c, levels: levels, items: items };
+    if (l.layerOrders && typeof l.layerOrders === 'object') {
+      var layerOrders = Object.create(null);
+      Object.keys(l.layerOrders).forEach(function (id) {
+        if (Array.isArray(l.layerOrders[id]) && l.layerOrders[id].length > 1) layerOrders[id] = l.layerOrders[id].slice();
+      });
+      if (Object.keys(layerOrders).length) result.layerOrders = layerOrders;
+    }
+    return result;
   }
 
   function isSurfaceSpace(node) {
     return !!node && (node.id === 'seed-bajiaojing' || (node.depth === 1 && /地表|地面|工业广场/.test(node.name)));
   }
 
+  function firstDistrictPreset(node) {
+    var preset = MS.firstDistrictPreset;
+    return node && preset && node.id === preset.spaceId ? preset : null;
+  }
+
   function structureComponentType(depth) {
     return ['minefield', 'horizon', 'miningArea', 'sublevel', 'workfaceZone'][Math.min(Math.max(depth, 0), 4)];
+  }
+
+  function isStructureComponent(item) {
+    return !!(item && (item.structureGenerated || item.structureNodeId));
+  }
+
+  var REGION_PLACEMENT_HINT = '当前组件不支持拖入，如需要增加区域，请在系统设置-企业设置-空间架构中增加';
+  function isRegionLibraryType(type) {
+    var def = type && SH.map[type];
+    return !!(def && def.cat === 'zone');
   }
 
   function syncStructureComponents(layout, node) {
@@ -430,7 +483,7 @@
           type: type,
           name: child.name,
           level: levelId,
-          showLabel: true,
+          showLabel: layout.canvas.scenePreset === 'first-district' ? existing[child.id].showLabel : true,
           structureGenerated: true,
           structureParentId: node.id,
           structureNodeId: child.id
@@ -445,6 +498,8 @@
   function mockSpaceLayout(node, canvas) {
     var title = node ? node.name : '全部空间';
     var demo = MS.demoLayout;
+    var district = firstDistrictPreset(node);
+    if (district) return district.create(node, canvas);
     if (isSurfaceSpace(node) && demo) {
       return {
         canvas: Object.assign({}, demo.canvas, canvas, { cols: demo.canvas.cols, rows: demo.canvas.rows, title: title, mockSpace: 3 }),
@@ -681,6 +736,7 @@
       dismissedPreviewIds: {},
       previewCleared: false,
       sel: [],
+      highlightedGroup: '',
       k: 1, tx: 0, ty: 0,
       yaw: ((initYaw % 360) + 360) % 360,
       cam: iso.makeCam(initYaw),
@@ -715,6 +771,7 @@
     var renderedSpaceTiles = null;
     var renderedSpaceModelKey = '';
     var spaceAlarmCache = null;
+    var scenePaintOrder = [];
 
     function isDerivedMinefield() {
       return !!(activeSpace && activeSpace.depth === 0);
@@ -744,6 +801,7 @@
       '</span>' +
       '<span class="ms-sp"></span>' +
       '<div class="ms-toolbar-actions">' +
+      (!readonly && typeof opts.onSave === 'function' ? '<button type="button" class="ms-btn primary ms-edit-only" data-act="save" title="保存当前空间" aria-keyshortcuts="Control+S Meta+S">保存</button>' : '') +
       '<button class="ms-btn" data-act="theme" title="切换空间主题（应用于所有节点）">◐ 主题</button>' +
       '<button type="button" class="ms-btn" data-act="fullscreen" data-ref="fullscreen">全屏</button>' +
       (typeof opts.onClose === 'function' ? '<button type="button" class="ms-btn" data-act="close-editor" title="返回大屏画布">关闭</button>' : '') +
@@ -777,7 +835,7 @@
       '<div class="ms-zoombar">' +
       '<div class="ms-zbar-grp" data-ref="navgrp">' +
       '<button class="ms-btn ms-edit-only" data-act="nav-select" title="选择/编辑模式 (V)">↖</button>' +
-      '<button class="ms-btn" data-act="nav-pan" title="拖动画布模式 (H)">✋</button>' +
+      '<button class="ms-btn" data-act="nav-pan" title="拖动画布模式（H 或按住鼠标右键拖动）">✋</button>' +
       '<button class="ms-btn" data-act="nav-rotate" title="旋转画布模式 (O)">⟳</button>' +
       '</div>' +
       '<div class="ms-zbar-grp">' +
@@ -828,6 +886,7 @@
     function toast(msg) {
       var t = document.createElement('div');
       t.className = 'ms-toast';
+      t.setAttribute('role', 'status');
       t.textContent = msg;
       root.appendChild(t);
       setTimeout(function () { t.style.opacity = 0; }, 1400);
@@ -842,11 +901,12 @@
       return currentAlarms().filter(function (a) { return a.zoneId === zoneId; });
     }
     function riskOf(it, canvas) {
+      canvas = canvas || cv();
       var lv = 0, al = alarmsOf(it.zoneId), alarmCount = al.length;
       al.forEach(function (a) { if (!lv || a.level < lv) lv = a.level; });
       var alarmLv = lv;
       // Structure-generated regions aggregate alerts from all of their descendants.
-      if (S.mode === 'preview' && it.structureNodeId) {
+      if (S.mode === 'preview' && it.structureNodeId && canvas.scenePreset !== 'first-district') {
         var summary = getSpaceAlarmSummary(it.structureNodeId);
         if (summary && summary.count) {
           alarmCount += summary.count;
@@ -854,17 +914,22 @@
           if (!lv || summary.worst < lv) lv = summary.worst;
         }
       }
-      if ((canvas || cv()).showBaseRisk && it.baseRisk && (!lv || it.baseRisk < lv)) lv = +it.baseRisk;
+      if (canvas.showBaseRisk && it.baseRisk && (!lv || (canvas.scenePreset !== 'first-district' && it.baseRisk < lv))) lv = +it.baseRisk;
       return { lv: lv, alarm: alarmLv, count: alarmCount };
     }
     function zones(levelId) {
-      var map = {}, list = [];
+      var map = Object.create(null), list = [];
       var src = levelId ? items().filter(function (it) { return (it.level || 'surface') === levelId; }) : items();
       src.forEach(function (it) {
         if (!it.zoneId) return;
         var z = map[it.zoneId];
         if (!z) { z = map[it.zoneId] = { zoneId: it.zoneId, name: it.name, level: it.level || 'surface', items: [], base: 0 }; list.push(z); }
-        if (((isPath(it) && it.ptype === 'area') || (defOf(it) && defOf(it).isRegion)) && it.name) z.name = it.name;
+        if (it.name && it.sceneRole === 'district-zone') {
+          z.name = it.name;
+          z.hasDistrictBoundary = true;
+        } else if (!z.hasDistrictBoundary && it.name && ((isPath(it) && it.ptype === 'area') || (defOf(it) && defOf(it).isRegion))) {
+          z.name = it.name;
+        }
         z.items.push(it);
         if (it.baseRisk && (!z.base || it.baseRisk < z.base)) z.base = +it.baseRisk;
       });
@@ -1120,6 +1185,10 @@
       R.grid.innerHTML = '<polygon class="ms-ground" points="' + g + '"/><path class="ms-grid" d="' + d1 + '"/><path class="ms-grid major" d="' + d2 + '"/>' + lbl;
     }
 
+    function canDrillItem(item) {
+      return S.mode === 'preview' && (!S.canvasOnly || canvasDrill) && item && spacesById.has(item.structureNodeId);
+    }
+
     function renderScene() {
       var all = [], idx = {};
       S.itemBounds = {};
@@ -1131,10 +1200,14 @@
         });
       });
       var html = '';
-      orderedPieces(all, idx, S.cam).forEach(function (p) {
+      var rendered = orderedPieces(all, idx, S.cam, sceneLayerOrder(S.layout, S.level));
+      scenePaintOrder = componentPaintOrder(rendered);
+      rendered.forEach(function (p) {
         var item = byId(p.id);
-        var drill = S.mode === 'preview' && item && item.structureNodeId;
-        html += '<g class="ms-item" data-id="' + p.id + '"' + (drill ? ' data-space="' + esc(item.structureNodeId) + '" role="button" tabindex="0" aria-label="进入 ' + esc(item.name) + '"' : '') + '>' + p.html + '</g>';
+        var drill = canDrillItem(item);
+        var labelLink = drill && cv().scenePreset === 'first-district' && cv().showLabels && item.showLabel && item.name;
+        html += '<g class="ms-item" data-id="' + p.id + '"' + (drill ? ' data-space="' + esc(item.structureNodeId) + '"' : '') +
+          (drill && !labelLink ? ' role="button" tabindex="0" aria-label="进入 ' + esc(item.name) + '"' : '') + '>' + p.html + '</g>';
       });
       R.scene.innerHTML = html;
       applyClasses();
@@ -1146,6 +1219,7 @@
       var c = 'ms-item', d = defOf(it);
       if (isPath(it)) c += ' p-' + it.ptype;
       else if (d && d.tint) c += ' tint-' + d.tint;
+      if (/^district-(ground|strata|panel|zone|lane|point|vehicle)$/.test(it.sceneRole)) c += ' ' + it.sceneRole;
       if (d && d.isRegion) c += ' is-region';
       if (zoneable(it)) c += ' zoneable';
       var r = riskOf(it, canvas);
@@ -1155,14 +1229,19 @@
       return { cls: c, risk: r };
     }
     function applyClasses() {
+      if (S.highlightedGroup && (S.mode !== 'edit' || !S.sel.some(function (id) { return inGroup(byId(id), S.highlightedGroup); }))) {
+        S.highlightedGroup = '';
+      }
       var nodes = R.scene.children;
       for (var i = 0; i < nodes.length; i++) {
         var g = nodes[i], it = byId(g.getAttribute('data-id'));
         if (!it) continue;
         var ic = itemClass(it);
-        g.setAttribute('class', ic.cls);
+        var groupClass = S.highlightedGroup ? (inGroup(it, S.highlightedGroup) ? ' group-highlight' : ' group-muted') : '';
+        g.setAttribute('class', ic.cls + groupClass);
         // Custom colors win during editing; active preview alerts retain their risk color.
-        if (it.color && !(S.mode === 'preview' && ic.risk.alarm)) g.style.setProperty('--c', it.color);
+        if (cv().scenePreset === 'first-district' && ic.risk.alarm) g.style.setProperty('--c', RISK[ic.risk.alarm].color);
+        else if (it.color && !ic.risk.alarm) g.style.setProperty('--c', it.color);
         else g.style.removeProperty('--c');
       }
       root.style.setProperty('--ms-glow', num(cv().glow, 1));
@@ -1188,6 +1267,7 @@
         var b = S.itemBounds[it.id];
         if (!b) return;
         var r = riskOf(it), col = r.lv ? RISK[r.lv].color : null;
+        if (!col && it.sceneRole === 'district-point' && /^#[0-9a-f]{6}$/i.test(it.color)) col = it.color;
         var gx, gy, ax, ay, rr = 2;
         if (isPath(it)) {
           if (it.ptype === 'area') {
@@ -1210,7 +1290,7 @@
           ay = isSketch ? c[1] + 10 : b.y0;
           rr = Math.max(f.fw, f.fd) * 0.62;
         }
-        if (r.alarm && !isSketch) {
+        if (r.alarm && !isSketch && cv().scenePreset !== 'first-district') {
           var rx = rr * 1.22 * T, ry = rr * 0.707 * T;
           under += '<g data-id="' + it.id + '" style="--rc:' + RISK[r.alarm].color + '"><ellipse class="ms-ripple" cx="' + fx(gx) + '" cy="' + fx(gy) + '" rx="' + fx(rx) + '" ry="' + fx(ry) + '"/><ellipse class="ms-ripple d2" cx="' + fx(gx) + '" cy="' + fx(gy) + '" rx="' + fx(rx) + '" ry="' + fx(ry) + '"/></g>';
         }
@@ -1218,11 +1298,14 @@
         if (it.showLabel && it.name) {
           var txt = it.name, tw = textW(txt) * (isSketch ? 1.18 : 1) + (isSketch ? 24 : 16);
           var th = isSketch ? 26 : 18, lift = isSketch ? 0 : 26;
-          var cls = 'ms-label' + (isSketch ? ' zone' : '') + (r.lv ? '' : ' normal');
-          over += '<g data-id="' + it.id + '"><g class="' + cls + '" style="' + (col ? '--lc:' + col : '') + '" transform="translate(' + fx(ax) + ',' + fx(ay) + ') scale(' + inv.toFixed(4) + ')">' +
+          var link = cv().scenePreset === 'first-district' && cv().showLabels && canDrillItem(it);
+          var cls = 'ms-label' + (isSketch ? ' zone' : '') + (r.lv ? '' : ' normal') + (link ? ' is-drill' : '');
+          if (link) tw += 14;
+          over += '<g data-id="' + it.id + '"><g class="' + cls + '"' + (link ? ' data-space="' + esc(it.structureNodeId) + '" role="button" tabindex="0" aria-label="进入 ' + esc(it.name) + '"' : '') + ' style="' + (col ? '--lc:' + col : '') + '" transform="translate(' + fx(ax) + ',' + fx(ay) + ') scale(' + inv.toFixed(4) + ')">' +
             (isSketch ? '' : '<line x1="0" y1="0" x2="0" y2="' + -(lift - 9) + '"/>') +
             '<rect x="' + fx(-tw / 2) + '" y="' + -(lift + th / 2) + '" width="' + fx(tw) + '" height="' + th + '" rx="' + (isSketch ? 5 : 3) + '"/>' +
-            '<text x="0" y="' + -lift + '">' + esc(txt) + '</text>' +
+            '<text x="' + (link ? -5 : 0) + '" y="' + -lift + '">' + esc(txt) + '</text>' +
+            (link ? '<path class="ms-label-arrow" d="M' + fx(tw / 2 - 13) + ' ' + (-lift - 3) + 'l3 3-3 3"/>' : '') +
             (!isSketch && r.count ? '<g class="ms-badge" style="--rc:' + RISK[r.alarm].color + '"><circle cx="' + fx(tw / 2) + '" cy="' + -(lift + th / 2) + '" r="8"/><text x="' + fx(tw / 2) + '" y="' + -(lift + th / 2) + '">' + (r.count > 99 ? '99+' : r.count) + '</text></g>' : '') +
             '</g></g>';
         }
@@ -1320,7 +1403,8 @@
     function snapshot() {
       return JSON.stringify(Object.assign({}, S.layout, { canvas: Object.assign({}, cv(), { theme: undefined }) }));
     }
-    function commit(silent) {
+    function layoutSpaceId() { return spaceReady ? (activeSpace ? activeSpace.id : '') : undefined; }
+    function commit(silent, metadataOnly) {
       var s = snapshot();
       if (S.hist[S.hi] === s) return;
       S.hist = S.hist.slice(0, S.hi + 1);
@@ -1329,10 +1413,24 @@
       S.hi = S.hist.length - 1;
       updateToolbar();
       if (!silent) {
-        invalidateSpaceAlarmCache();
-        renderSpaceNavigation();
-        renderAlarmBar();
-        emit('onChange', getLayout(), spaceReady ? (activeSpace ? activeSpace.id : '') : undefined);
+        if (!metadataOnly) {
+          invalidateSpaceAlarmCache();
+          renderSpaceNavigation();
+          renderAlarmBar();
+        }
+        emit('onChange', getLayout(), layoutSpaceId());
+      }
+    }
+    function saveLayout() {
+      if (readonly || S.mode !== 'edit' || typeof opts.onSave !== 'function') return;
+      try {
+        var draftGroup = R.props.querySelector('[name="groupName"]');
+        if (draftGroup) saveGroupField(draftGroup);
+        opts.onSave(getLayout(), layoutSpaceId());
+        toast('当前空间已保存');
+      } catch (e) {
+        console.error(e);
+        toast('保存失败，请检查浏览器存储后重试');
       }
     }
     function restore(i) {
@@ -1350,7 +1448,7 @@
       renderProps();
       updateNavUI();
       updateToolbar();
-      emit('onChange', getLayout(), spaceReady ? (activeSpace ? activeSpace.id : '') : undefined);
+      emit('onChange', getLayout(), layoutSpaceId());
     }
     function undo() { restore(S.hi - 1); }
     function redo() { restore(S.hi + 1); }
@@ -1363,6 +1461,7 @@
       return 'ZONE-' + (n < 10 ? '00' : n < 100 ? '0' : '') + n;
     }
     function addShape(type, cx, cy) {
+      if (isRegionLibraryType(type)) { toast(REGION_PLACEMENT_HINT); return null; }
       if (isDerivedMinefield()) { toast('井田页面由下属层级自动汇总，不支持新增组件'); return null; }
       var D = SH.map[type];
       if (!D) return null;
@@ -1370,7 +1469,7 @@
         id: uid('s'), type: type, name: D.name, level: S.level,
         x: snap(cx - D.w / 2), y: snap(cy - D.d / 2), w: D.w, d: D.d, h: D.h, rot: 0,
         zoneId: D.zone && type !== 'camera' ? nextZoneId() : '', baseRisk: 0,
-        showLabel: !!D.zone || type === 'sign', sensors: '', owner: '', phone: '', note: ''
+        showLabel: true, sensors: '', owner: '', phone: '', note: ''
       };
       items().push(it);
       S.sel = [it.id];
@@ -1383,7 +1482,7 @@
       var clean = [];
       pts.forEach(function (p) { var l = clean[clean.length - 1]; if (!l || Math.hypot(l[0] - p[0], l[1] - p[1]) > 1e-6) clean.push(p); });
       if (clean.length < (P.closed ? 3 : 2)) { toast(P.closed ? '多边形至少需要 3 个点' : '至少需要 2 个点'); return null; }
-      var it = { id: uid('p'), kind: 'path', ptype: ptype, name: P.name, level: S.level, pts: clean, width: P.width, h: P.h, zoneId: P.zone ? nextZoneId() : '', baseRisk: 0, showLabel: ptype === 'area' || ptype === 'belt' || ptype === 'roadway' || ptype === 'pipe', sensors: '', owner: '', phone: '', note: '' };
+      var it = { id: uid('p'), kind: 'path', ptype: ptype, name: P.name, level: S.level, pts: clean, width: P.width, h: P.h, zoneId: P.zone ? nextZoneId() : '', baseRisk: 0, showLabel: true, sensors: '', owner: '', phone: '', note: '' };
       if (ptype === 'belt') it.h2 = P.h2;
       items().push(it);
       S.sel = [it.id];
@@ -1391,10 +1490,14 @@
       return it;
     }
     function delSel() {
-      if (!S.sel.length) return;
-      S.layout.items = items().filter(function (it) { return S.sel.indexOf(it.id) < 0; });
-      S.sel = [];
+      if (readonly || S.mode !== 'edit' || !S.sel.length) return;
+      var locked = S.sel.filter(function (id) { return isStructureComponent(byId(id)); });
+      if (locked.length === S.sel.length) { toast('空间树生成的组件不可删除'); return; }
+      var selected = new Set(S.sel);
+      S.layout.items = items().filter(function (it) { return !selected.has(it.id) || isStructureComponent(it); });
+      S.sel = locked;
       renderScene(); renderProps(); commit();
+      if (locked.length) toast('已保留 ' + locked.length + ' 个空间树组件');
     }
     function moveItem(it, dx, dy) {
       if (isPath(it)) it.pts = it.pts.map(function (p) { return [fx2(p[0] + dx), fx2(p[1] + dy)]; });
@@ -1429,6 +1532,9 @@
         var it = clone(o);
         it.id = uid(isPath(it) ? 'p' : 's');
         it.level = S.level;
+        delete it.structureGenerated;
+        delete it.structureParentId;
+        delete it.structureNodeId;
         moveItem(it, 2, 2);
         if (it.zoneId) it.zoneId = nextZoneId();
         items().push(it);
@@ -1439,8 +1545,54 @@
       renderScene(); renderProps(); commit();
     }
     function dupSel() { copySel(); paste(); }
-    function selectAll() { S.sel = curItems().map(function (i) { return i.id; }); applyClasses(); renderEdit(); renderProps(); }
+    function selectAll() { setSel(curItems().map(function (i) { return i.id; })); }
     function setSel(ids) { S.sel = ids; applyClasses(); renderEdit(); renderProps(); updateToolbar(); }
+    function saveGroupField(field) {
+      var name = field.value.trim();
+      field.value = name;
+      if (readonly || S.mode !== 'edit' || S.sel.length < 2 || !name) return;
+      var changed = false;
+      S.sel.map(byId).filter(Boolean).forEach(function (it) {
+        if (!inGroup(it, name)) {
+          it.groupNames = componentGroups(it).concat(name);
+          changed = true;
+        }
+      });
+      if (changed) commit(false, true);
+    }
+    function highlightGroup(name) {
+      if (S.mode !== 'edit' || !S.sel.some(function (id) { return inGroup(byId(id), name); })) return;
+      S.highlightedGroup = S.highlightedGroup === name ? '' : name;
+      applyClasses();
+      R.props.querySelectorAll('[data-group-name]').forEach(function (button) {
+        button.setAttribute('aria-pressed', String(button.getAttribute('data-group-name') === S.highlightedGroup));
+      });
+    }
+    function changeComponentLayer(step, source) {
+      if (readonly || S.mode !== 'edit' || isDerivedMinefield() || S.sel.length !== 1) return;
+      if (step) {
+        var index = scenePaintOrder.indexOf(S.sel[0]), target = index + step;
+        if (index < 0 || target < 0 || target >= scenePaintOrder.length) return;
+        var order = scenePaintOrder.slice();
+        order[index] = order[target];
+        order[target] = S.sel[0];
+        if (!S.layout.layerOrders) S.layout.layerOrders = Object.create(null);
+        S.layout.layerOrders[S.level] = order;
+      } else {
+        if (!sceneLayerOrder(S.layout, S.level).length) return;
+        delete S.layout.layerOrders[S.level];
+        if (!Object.keys(S.layout.layerOrders).length) delete S.layout.layerOrders;
+      }
+      var scroll = R.props.scrollTop;
+      var act = source.getAttribute('data-act');
+      renderScene();
+      renderProps();
+      var next = R.props.querySelector('[data-act="' + act + '"]:not(:disabled)') ||
+        R.props.querySelector('.ms-layer-controls button:not(:disabled)');
+      if (next) next.focus({ preventScroll: true });
+      R.props.scrollTop = scroll;
+      commit();
+    }
     function setTool(t) {
       S.tool = t;
       S.draft = t && t.kind === 'path' ? [] : null;
@@ -1551,7 +1703,7 @@
     function ownAlarmsForNode(node, resolvedLayout) {
       if (!node) return S.alarms.slice();
       var layout = resolvedLayout || (node === activeSpace ? S.layout : resolveSpaceLayout(node.id, node));
-      var zoneSet = {};
+      var zoneSet = Object.create(null);
       if (layout && Array.isArray(layout.items)) {
         layout.items.forEach(function (it) { if (it && it.zoneId) zoneSet[it.zoneId] = 1; });
       }
@@ -1688,7 +1840,7 @@
         ? Object.assign({}, saved, { canvas: Object.assign({}, saved.canvas, { title: next ? next.name : '全部空间' }) })
         : mockSpaceLayout(next, saved && saved.canvas ? saved.canvas : initialCanvas);
       // Mining-area scenes are dense; keep labels on for every named facility so the model remains readable.
-      if (next && next.depth === 2 && layout.canvas && layout.canvas.mockSpace && Array.isArray(layout.items)) {
+      if (next && next.depth === 2 && layout.canvas && layout.canvas.mockSpace && layout.canvas.scenePreset !== 'first-district' && Array.isArray(layout.items)) {
         layout.canvas.showLabels = true;
         layout.items = layout.items.map(function (item) {
           return item.name ? Object.assign({}, item, { showLabel: true }) : item;
@@ -1716,6 +1868,8 @@
       if (next && layout.canvas.mockSpace === true && Array.isArray(layout.items)) {
         layout.items = layout.items.filter(function (item) { return !/^mock-(shape-\d+|route)$/.test(item.id); });
       }
+      var district = firstDistrictPreset(next);
+      if (district && Array.isArray(layout.items)) layout = district.upgradeBindings(layout, next);
       return syncStructureComponents(layout, next);
     }
 
@@ -1771,7 +1925,7 @@
       });
       var surfaceAlarms = ownAlarmsForNode(node, layout);
       return {
-        html: orderedPieces(parts, order, cam).map(function (p) {
+        html: orderedPieces(parts, order, cam, sceneLayerOrder(layout, surface.id)).map(function (p) {
           var style = styles[p.id];
           return '<g data-surface-item="' + esc(p.id) + '" class="' + style.className + '"' +
             (style.color ? ' style="--c:' + esc(style.color) + '"' : '') + '>' + p.html + '</g>';
@@ -1978,18 +2132,26 @@
       }).join('');
     }
 
+    var openLibCats = ['ug', 'coal'];
+    function syncLibCats() {
+      R.lib.querySelectorAll('.ms-cat').forEach(function (c) {
+        c.classList.toggle('closed', openLibCats.indexOf(c.getAttribute('data-cat')) < 0);
+      });
+    }
     function buildLibrary() {
       var html = '';
-      SH.cats.forEach(function (c) {
-        html += '<div class="ms-cat" data-cat="' + c.key + '"><div class="ms-cat-h">' + c.name + '<b>▾</b></div><div class="ms-cat-b">';
-        SH.list.filter(function (s) { return s.cat === c.key; }).forEach(function (s) {
+      function renderShapeCat(c) {
+        var closed = openLibCats.indexOf(c.key) < 0 ? ' closed' : '';
+        html += '<div class="ms-cat' + closed + '" data-cat="' + c.key + '"><div class="ms-cat-h">' + c.name + '<b>▾</b></div><div class="ms-cat-b">';
+        SH.list.filter(function (s) { return s.cat === c.key && !s.hiddenInLib; }).forEach(function (s) {
           var r = iso.renderShape(s.build, { x: 0, y: 0, w: s.w, d: s.d, h: s.h, rot: 0 }, { hidden: false });
-          html += '<div class="ms-lib-item" draggable="true" data-type="' + s.type + '" data-name="' + esc(s.name) + '" title="' + esc(s.name) + '">' +
+          html += '<div class="ms-lib-item" draggable="true" data-type="' + s.type + '" data-name="' + esc(s.name) + '" title="' + esc(isRegionLibraryType(s.type) ? REGION_PLACEMENT_HINT : s.name) + '">' +
             thumbSvg(r.html, r.bounds, s.tint ? 'tint-' + s.tint : '', 6) + '<span>' + esc(s.name) + '</span></div>';
         });
         html += '</div></div>';
-      });
-      html += '<div class="ms-cat" data-cat="path"><div class="ms-cat-h">折线工具（拖入或点击后逐点绘制）<b>▾</b></div><div class="ms-cat-b">';
+      }
+      SH.cats.filter(function (c) { return c.key !== 'zone'; }).forEach(renderShapeCat);
+      html += '<div class="ms-cat' + (openLibCats.indexOf('path') < 0 ? ' closed' : '') + '" data-cat="path"><div class="ms-cat-h">折线工具（拖入或点击后逐点绘制）<b>▾</b></div><div class="ms-cat-b">';
       var sample = [[0, 4], [4, 4], [6, 1.5], [10, 1.5]];
       SH.paths.forEach(function (P) {
         var fake = { id: 'thumb', kind: 'path', ptype: P.ptype, pts: P.closed ? [[0, 0], [7, 0], [8, 5], [1, 6]] : sample, width: P.width, h: P.h, h2: P.h2 != null ? P.h2 + 2 : P.h };
@@ -1999,7 +2161,9 @@
           thumbSvg(h, b, 'p-' + P.ptype, 6) + '<span>' + esc(P.name) + '</span></div>';
       });
       html += '</div></div>';
+      SH.cats.filter(function (c) { return c.key === 'zone'; }).forEach(renderShapeCat);
       R.lib.innerHTML = html;
+      syncLibCats();
     }
 
     /* ---------------- 指针交互 ---------------- */
@@ -2022,8 +2186,8 @@
     function onDown(e) {
       if (e.button === 0 && e.target.closest('[data-space]')) return;
       R.stage.focus({ preventScroll: true });
-      if (e.button === 2 || (e.button === 0 && e.altKey)) { e.preventDefault(); R.svg.setPointerCapture(e.pointerId); startRotate(e); return; }
-      if (e.button === 1 || S.space) { e.preventDefault(); R.svg.setPointerCapture(e.pointerId); startPan(e); return; }
+      if (e.button === 0 && e.altKey) { e.preventDefault(); R.svg.setPointerCapture(e.pointerId); startRotate(e); return; }
+      if (e.button === 1 || e.button === 2 || S.space) { e.preventDefault(); R.svg.setPointerCapture(e.pointerId); startPan(e); return; }
       if (e.button !== 0) return;
       R.svg.setPointerCapture(e.pointerId);
       var w = toWorld(e);
@@ -2173,9 +2337,15 @@
     }
 
     function onKey(e) {
+      if (S.mode === 'edit' && !readonly && typeof opts.onSave === 'function' && (e.ctrlKey || e.metaKey) &&
+        !e.shiftKey && !e.altKey && (e.key === 's' || e.key === 'S') && (S.hover || root.contains(document.activeElement))) {
+        e.preventDefault();
+        if (!e.repeat) saveLayout();
+        return;
+      }
       var tag = (e.target && e.target.tagName) || '';
       if (/INPUT|TEXTAREA|SELECT/.test(tag)) return;
-      if ((e.key === ' ' || e.key === 'Enter') && e.target.closest && e.target.closest('[data-space]')) return;
+      if ((e.key === ' ' || e.key === 'Enter') && e.target.closest && e.target.closest('[data-space], [data-group-name]')) return;
       if (!S.hover && !root.contains(document.activeElement)) return;
       var mod = e.ctrlKey || e.metaKey, k = e.key;
       if (k === ' ') { if (!S.space) { S.space = true; updateNavUI(); } e.preventDefault(); return; }
@@ -2266,10 +2436,37 @@
         (it.ptype === 'belt' ? fld('高（终点）', 'h2', it.h2, 'num', .5) : '') +
         '<div class="ms-f-row full ms-prop-note">拖拽顶点调整位置，双击顶点可删除</div>';
     }
+    function componentLayers(it) {
+      var index = scenePaintOrder.indexOf(it.id);
+      var ordered = sceneLayerOrder(S.layout, S.level).length > 0;
+      return '<div class="ms-f-row full"><div class="ms-layer-controls" role="group" aria-label="组件遮挡顺序">' +
+        '<button type="button" class="ms-btn" data-act="layer-up" title="向前移动一层"' + (index < 0 || index === scenePaintOrder.length - 1 ? ' disabled' : '') + '>上一层</button>' +
+        '<button type="button" class="ms-btn" data-act="layer-down" title="向后移动一层"' + (index <= 0 ? ' disabled' : '') + '>下一层</button>' +
+        (ordered ? '<button type="button" class="ms-btn ms-layer-auto" data-act="layer-auto" title="恢复当前画布的自动排序">恢复自动</button>' : '') +
+        '</div></div>';
+    }
+    function groupBadges(label, names) {
+      return '<div class="ms-group-badges" role="group" aria-label="' + label + '">' + names.map(function (name) {
+        return '<button type="button" class="ms-btn" data-act="highlight-group" data-group-name="' + esc(name) +
+          '" aria-pressed="' + (name === S.highlightedGroup) + '">' + esc(name) + '</button>';
+      }).join('') + '</div>';
+    }
+    function componentMetadata(it, typeName) {
+      var groups = componentGroups(it);
+      return '<dl class="ms-component-meta">' +
+        '<div><dt>类型：</dt><dd>' + esc(typeName) + '</dd></div>' +
+        '<div><dt>空间位置：</dt><dd>' + esc(componentLocation(it)) + '</dd></div>' +
+        '<div><dt>所属组：</dt><dd>' + (groups.length ? groupBadges('所属组', groups) : '未编组') + '</dd></div>' +
+        '</dl>';
+    }
+    function groupEditor() {
+      var id = tabsId + '-field-groupName';
+      return '<div class="ms-f-row full"><label for="' + id + '">设置组名</label>' +
+        '<input type="text" class="ms-input" id="' + id + '" name="groupName" placeholder="输入组名，离开输入框后自动保存"></div>';
+    }
     function renderProps() {
       if (S.mode !== 'edit') return;
       var html = '', title = '空间属性';
-      var lvOpts = levels().map(function (l) { return [l.id, l.name + (l.elev ? ' (' + l.elev + ')' : '')]; });
       if (isDerivedMinefield()) {
         var childSummary = (activeSpace.children || []).map(function (child) {
           var districts = child.children || [];
@@ -2284,21 +2481,38 @@
           '<div class="ms-f-row full ms-prop-note">井田页面由地表层和下属水平自动汇总生成，不支持拖拽、删除或编辑组件。</div>' +
           '<div class="ms-space-summary-list">' + (childSummary || '<div class="ms-empty">暂无下属水平</div>') + '</div>', 'summary');
       } else if (S.sel.length > 1) {
-        title = '多选（' + S.sel.length + '）';
-        html = '<div class="ms-empty">已选中 ' + S.sel.length + ' 个组件<br>可整体拖拽、旋转、复制、删除</div>' +
-          sec('批量设置', riskPick(-1) + fld('移动到层/水平', 'level', S.level, 'select', lvOpts, true) + fld('批量设置区域编码', 'zoneId', '', 'text', null, true), 'batch');
+        title = '编组';
+        var selected = S.sel.map(byId).filter(Boolean);
+        var lockedCount = selected.filter(isStructureComponent).length;
+        html = '<div class="ms-empty">已选中 ' + S.sel.length + ' 个组件<br>' +
+          (lockedCount ? '其中 ' + lockedCount + ' 个空间树组件不可删除' : '可整体拖拽、旋转、复制、删除') + '</div>' +
+          sec('批量设置', riskPick(-1) + groupEditor(), 'batch');
       } else if (S.sel.length === 1) {
         var it = byId(S.sel[0]), D = defOf(it);
+        var typeName = D ? D.name : (it.type || it.ptype || '');
+        var nameId = tabsId + '-field-name';
+        var showLabelChecked = it.showLabel !== false;
         title = (D ? D.name : '组件') + ' 属性';
         html = sec('基本信息',
-          fld('类型', '', D ? D.name : it.type || it.ptype, 'display', null, true) +
-          fld('组件名称', 'name', it.name || '', 'text', null, true) +
-          fld('所属空间位置', '', componentLocation(it), 'display', null, true), 'basic') +
+          componentMetadata(it, typeName) +
+          '<div class="ms-f-row full">' +
+            '<div class="ms-name-head">' +
+              '<label for="' + nameId + '">组件名称</label>' +
+              '<label class="ms-switch" title="是否在大屏上显示该组件名称">' +
+                '<input type="checkbox" data-f="showLabel" data-t="chk"' + (showLabelChecked ? ' checked' : '') + '>' +
+                '<span class="ms-switch__track"></span>' +
+                '<span class="ms-switch__text">大屏显示</span>' +
+              '</label>' +
+            '</div>' +
+            '<input class="ms-input" id="' + nameId + '" data-f="name" data-t="text" type="text" value="' + esc(it.name || typeName) + '" placeholder="' + esc(typeName) + '">' +
+          '</div>', 'basic') +
+          sec('图层顺序', componentLayers(it), 'layer') +
           sec('位置与尺寸', componentGeometry(it), 'geo') +
           sec('其他',
+            (isStructureComponent(it) ? '<div class="ms-f-row full ms-prop-note">由空间树生成，不可删除</div>' : '') +
+            (cv().scenePreset === 'first-district' ? fld('区域编码', 'zoneId', it.zoneId || '', 'text', null, true) : '') +
             fld('自定义线框色', 'color', it.color || (D && D.tint === 'green' ? '#34d399' : '#22d3ee'), 'color') +
-            '<div class="ms-f-row ms-color-reset"><button type="button" class="ms-btn" data-act="color-reset">恢复默认色</button></div>' +
-            fld('是否显示名称', 'showLabel', it.showLabel, 'chk', null, true), 'other') +
+            '<div class="ms-f-row ms-color-reset"><button type="button" class="ms-btn" data-act="color-reset">恢复默认色</button></div>', 'other') +
           sec('负责人', fld('负责姓名', 'owner', it.owner || '') + fld('联系电话', 'phone', it.phone || '', 'tel'), 'owner');
       } else {
         var c = cv();
@@ -2372,7 +2586,6 @@
       }
       var targets = S.sel.map(byId).filter(Boolean);
       if (!targets.length) return;
-      if (S.sel.length > 1 && f === 'zoneId' && !isChange) return;
       targets.forEach(function (it) {
         if (f === 'rot') {
           var fp0 = fpOf(it), cx = fp0.x0 + fp0.fw / 2, cy = fp0.y0 + fp0.fd / 2;
@@ -2383,12 +2596,6 @@
           it[f] = Math.max(f === 'h' || f === 'h2' ? 0 : 0.1, v);
         } else it[f] = v;
       });
-      if (f === 'level') {
-        S.sel = [];
-        renderScene(); renderProps(); commit();
-        toast('已移动至 ' + levelName(v));
-        return;
-      }
       if (['name', 'sensors', 'owner', 'phone', 'note', 'showLabel', 'zoneId'].indexOf(f) >= 0) { applyClasses(); renderOverlay(); renderLevels(); } else if (f === 'color') applyClasses();
       else scheduleRender();
       if (isChange || tp === 'chk' || t.tagName === 'SELECT' || tp === 'color') { commit(); if (f === 'rot') renderProps(); }
@@ -2551,14 +2758,26 @@
       var q = function (a) { return root.querySelector('[data-act="' + a + '"]'); };
       if (q('undo')) q('undo').disabled = S.hi <= 0;
       if (q('redo')) q('redo').disabled = S.hi >= S.hist.length - 1;
-      ['rotate', 'dup', 'del'].forEach(function (a) { if (q(a)) q(a).disabled = !S.sel.length; });
-      ['import', 'demo', 'clear'].forEach(function (a) { if (q(a)) q(a).disabled = !!activeSpace; });
+      ['rotate', 'dup'].forEach(function (a) { if (q(a)) q(a).disabled = !S.sel.length; });
+      var del = q('del');
+      var lockedSelection = S.sel.length && S.sel.every(function (id) { return isStructureComponent(byId(id)); });
+      if (del) {
+        del.disabled = !S.sel.length || lockedSelection;
+        del.title = lockedSelection ? '空间树生成的组件不可删除' : '删除 Delete';
+      }
+      ['import', 'clear'].forEach(function (a) { if (q(a)) q(a).disabled = !!activeSpace; });
+      if (q('demo')) {
+        var district = firstDistrictPreset(activeSpace);
+        q('demo').disabled = !!activeSpace && !district;
+        q('demo').textContent = district ? '载入参考布局' : '示例';
+      }
       if (q('sim')) q('sim').classList.toggle('on', S.simOpen);
     }
     function applyTheme() {
       cv().theme = theme;
       root.classList.toggle('theme-sketch', theme === 'sketch');
       root.classList.toggle('theme-blueprint', theme === 'blueprint');
+      root.classList.toggle('ms-first-district', cv().scenePreset === 'first-district');
       R.title.textContent = cv().title || DEFAULT_CANVAS.title;
     }
     function setTheme(next, silent) {
@@ -2630,6 +2849,11 @@
     function onAct(act, btn) {
       switch (act) {
         case 'close-editor': emit('onClose'); break;
+        case 'save': saveLayout(); break;
+        case 'highlight-group': highlightGroup(btn.getAttribute('data-group-name')); break;
+        case 'layer-up': changeComponentLayer(1, btn); break;
+        case 'layer-down': changeComponentLayer(-1, btn); break;
+        case 'layer-auto': changeComponentLayer(0, btn); break;
         case 'mode-edit': setMode('edit'); break;
         case 'mode-preview': setMode('preview'); break;
         case 'undo': undo(); break;
@@ -2661,18 +2885,37 @@
           modal('导出布局 JSON（已尝试复制到剪贴板）', JSON.stringify(getLayout(), null, 2), '关闭', function () {}, '<button class="ms-btn" data-m="download">下载文件</button>');
           break;
         case 'import':
+          if (items().some(isStructureComponent)) { toast('当前画布包含空间树组件，不能直接替换'); break; }
           modal('导入布局 JSON', '', '导入', function (txt) {
             try { setLayout(JSON.parse(txt)); commit(); toast('导入成功'); } catch (e) { alert('JSON 解析失败：' + e.message); return false; }
           }, '<button class="ms-btn" data-m="file">从文件选择…</button>');
           break;
-        case 'demo':
+        case 'demo': {
+          var district = firstDistrictPreset(activeSpace);
+          if (district) {
+            if (items().length && !confirm('载入参考布局将替换当前一采区画布，已保存的布局可用撤销恢复。是否继续？')) break;
+            var layout = syncStructureComponents(district.create(activeSpace, cv()), activeSpace);
+            S.previewAlarms = previewAlarmsForSpace(activeSpace, layout);
+            setLayout(layout); commit(); toast('已载入一采区参考布局');
+            break;
+          }
           if (!MS.demoLayout) { toast('未加载 demo-layout.js'); break; }
+          if (items().some(isStructureComponent)) { toast('当前画布包含空间树组件，不能直接替换'); break; }
           if (items().length && !confirm('载入示例将替换当前画布，是否继续？')) break;
           setLayout(MS.demoLayout); commit(); break;
-        case 'clear':
-          if (!curItems().length || !confirm('确定清空当前层（' + curLevel().name + '）上的全部组件？')) break;
-          S.layout.items = items().filter(function (it) { return (it.level || 'surface') !== S.level; });
+        }
+        case 'clear': {
+          var current = curItems();
+          var removable = current.filter(function (it) { return !isStructureComponent(it); });
+          if (!removable.length) {
+            if (current.length) toast('空间树生成的组件不可删除');
+            break;
+          }
+          var prompt = '确定清空当前层（' + curLevel().name + '）上的' + (removable.length < current.length ? '普通组件？空间树组件将保留。' : '全部组件？');
+          if (!confirm(prompt)) break;
+          S.layout.items = items().filter(function (it) { return (it.level || 'surface') !== S.level || isStructureComponent(it); });
           S.sel = []; renderScene(); renderProps(); commit(); break;
+        }
         case 'level-add': {
           var idx = levels().length;
           var depth = -(idx * 200 + 150);
@@ -2686,6 +2929,7 @@
         case 'level-del': {
           if (levels().length <= 1) { toast('至少保留一个层'); break; }
           var clv2 = curLevel();
+          if (curItems().some(isStructureComponent)) { toast('当前层包含空间树组件，不可删除'); break; }
           if (!confirm('确定删除「' + clv2.name + '」及其包含的 ' + curItems().length + ' 个组件？')) break;
           S.layout.items = items().filter(function (it) { return (it.level || 'surface') !== clv2.id; });
           S.layout.levels = levels().filter(function (l) { return l.id !== clv2.id; });
@@ -2747,7 +2991,23 @@
         return;
       }
       var sh = e.target.closest('.ms-sec-h, .ms-cat-h');
-      if (sh) { sh.parentNode.classList.toggle('closed'); return; }
+      if (sh) {
+        if (sh.classList.contains('ms-cat-h')) {
+          var catEl = sh.parentNode;
+          var catKey = catEl.getAttribute('data-cat');
+          if (catEl.classList.contains('closed')) {
+            openLibCats = openLibCats.filter(function (k) { return k !== catKey; });
+            openLibCats.push(catKey);
+            if (openLibCats.length > 2) openLibCats = openLibCats.slice(-2);
+          } else {
+            openLibCats = openLibCats.filter(function (k) { return k !== catKey; });
+          }
+          syncLibCats();
+        } else {
+          sh.parentNode.classList.toggle('closed');
+        }
+        return;
+      }
       var rk = e.target.closest('[data-risk]');
       if (rk) {
         var lv = +rk.getAttribute('data-risk');
@@ -2757,15 +3017,16 @@
       }
       var li = e.target.closest('.ms-lib-item');
       if (li) {
-        if (isDerivedMinefield()) { toast('井田页面不支持编辑，请进入下属空间配置'); return; }
         var tp = li.getAttribute('data-type'), pt = li.getAttribute('data-ptype');
+        if (isRegionLibraryType(tp)) { setTool(null); toast(REGION_PLACEMENT_HINT); return; }
+        if (isDerivedMinefield()) { toast('井田页面不支持编辑，请进入下属空间配置'); return; }
         var cur = S.tool && (S.tool.type === tp && tp || S.tool.ptype === pt && pt);
         if (cur) setTool(null);
         else setTool(tp ? { kind: 'shape', type: tp } : { kind: 'path', ptype: pt });
       }
     });
-    on(R.spaceLinks, 'keydown', function (e) {
-      var link = e.target.closest('[data-space]');
+    on(root, 'keydown', function (e) {
+      var link = e.target.closest('g[data-space][role="button"]');
       if (!link || (e.key !== 'Enter' && e.key !== ' ')) return;
       e.preventDefault();
       e.stopPropagation();
@@ -2774,6 +3035,9 @@
     });
     on(R.props, 'input', function (e) { onPropInput(e, false); });
     on(R.props, 'change', function (e) { onPropInput(e, true); });
+    on(R.props, 'focusout', function (e) {
+      if (e.target.name === 'groupName') saveGroupField(e.target);
+    });
     on(R.componentsTab, 'click', function () { showLibraryTab(false); });
     on(R.spacesTab, 'click', function () { showLibraryTab(true); });
     on(R.libraryTabs, 'keydown', function (e) {
@@ -2792,12 +3056,27 @@
       R.lib.querySelectorAll('.ms-lib-item').forEach(function (n) {
         n.style.display = !q || n.getAttribute('data-name').toLowerCase().indexOf(q) >= 0 ? '' : 'none';
       });
-      R.lib.querySelectorAll('.ms-cat').forEach(function (c) { if (q) c.classList.remove('closed'); });
+      if (q) {
+        R.lib.querySelectorAll('.ms-cat').forEach(function (c) {
+          var hasVisible = Array.prototype.some.call(c.querySelectorAll('.ms-lib-item'), function (n) { return n.style.display !== 'none'; });
+          c.classList.toggle('closed', !hasVisible);
+        });
+      } else {
+        syncLibCats();
+      }
     });
     on(R.lib, 'dragstart', function (e) {
       var li = e.target.closest('.ms-lib-item');
-      if (S.mode !== 'edit' || isDerivedMinefield() || !li) { e.preventDefault(); return; }
-      S.dragType = { type: li.getAttribute('data-type'), ptype: li.getAttribute('data-ptype') };
+      if (S.mode !== 'edit' || !li) { e.preventDefault(); return; }
+      var type = li.getAttribute('data-type');
+      if (isRegionLibraryType(type)) {
+        e.preventDefault();
+        setTool(null);
+        toast(REGION_PLACEMENT_HINT);
+        return;
+      }
+      if (isDerivedMinefield()) { e.preventDefault(); return; }
+      S.dragType = { type: type, ptype: li.getAttribute('data-ptype') };
       e.dataTransfer.setData('text/plain', S.dragType.type || S.dragType.ptype);
       e.dataTransfer.effectAllowed = 'copy';
     });
@@ -2899,6 +3178,7 @@
       S.cam = iso.makeCam(S.yaw);
       if (!levels().some(function (lv) { return lv.id === S.level; })) S.level = levels()[0].id;
       S.sel = [];
+      S.highlightedGroup = '';
       S.cache = {};
       spaceTileCache = null;
       applyTheme(); renderGrid(); renderScene(); renderProps(); renderAlarmBar(); renderHud(); renderSim(); updateNavUI();

@@ -553,7 +553,7 @@ export function SpaceWidget({ widget }) {
         ref={frameRef}
         className={`bi-space-widget__preview${interactive ? " is-interactive" : ""}`}
         title={`${style.title || "矿山安全空间"}预览`}
-        src={`${import.meta.env.BASE_URL}mine-space/index.html?v=alarm-bar-v1#canvas${interactive ? "&drill" : ""}&view=${stackEnabled ? "stack" : "flat"}`}
+        src={`${import.meta.env.BASE_URL}mine-space/index.html?v=space-editor-v5#canvas${interactive ? "&drill" : ""}&view=${stackEnabled ? "stack" : "flat"}`}
         onLoad={(event) => {
           sendSpaceStructure(event.currentTarget);
           event.currentTarget.contentWindow?.postMessage(

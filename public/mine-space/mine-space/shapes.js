@@ -770,7 +770,7 @@
   });
 
   def({
-    type: 'zone', name: '区域框(矩形)', cat: 'zone', w: 14, d: 10, h: 0, zone: true, isRegion: true, layer: 0, sub: 0,
+    type: 'zone', name: '区域框(矩形)', cat: 'zone', w: 14, d: 10, h: 0, zone: true, isRegion: true, layer: 0, sub: 0, hiddenInLib: true,
     build: function (b, p) {
       var w = p.w, d = p.d;
       b.flat(b.rect(0, 0, 0, w, d), { cls: 'zonefill' });
@@ -1149,12 +1149,12 @@
   paths.forEach(function (p) { pmap[p.ptype] = p; });
 
   var cats = [
-    { key: 'zone', name: '区域组件' },
     { key: 'ug', name: '井下水平与采掘单元' },
     { key: 'coal', name: '煤矿地面生产区' },
     { key: 'safety', name: '安全与机电设施' },
     { key: 'build', name: '通用建筑与卡口' },
-    { key: 'deco', name: '点缀与地形组件' }
+    { key: 'deco', name: '点缀与地形组件' },
+    { key: 'zone', name: '区域组件' }
   ];
 
   MS.shapes = { list: shapes, map: map, paths: paths, pathMap: pmap, cats: cats };

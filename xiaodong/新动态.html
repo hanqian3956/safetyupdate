@@ -4107,7 +4107,7 @@ const MESSAGES = [
     text: '李强 在纪要中 @ 你跟进「有限空间作业审批」事项，请于本周内反馈。', read: false },
   /* 系统消息 */
   { id: 's1', cat: 'system', title: '系统将于今晚 22:00 进行版本升级维护', source: '系统运维', time: '10 分钟前',
-    text: '澄明工作台 v2.8 升级，预计停机 30 分钟，期间「动态号」与流程审批暂不可用，请提前保存工作。', read: false, prio: 'important' },
+    text: (window.__workbenchSystemName || '智慧应急安全管理平台') + ' v2.8 升级，预计停机 30 分钟，期间「动态号」与流程审批暂不可用，请提前保存工作。', read: false, prio: 'important' },
   { id: 's2', cat: 'system', title: '《安全生产管理制度（2026版）》已发布', source: '安全管理部', time: '今天 08:30',
     text: '新版制度已生效，请各部门组织宣贯学习，相关考核于下月启动。', read: false },
   { id: 's3', cat: 'system', title: '月度经营数据报表已生成', source: '数据中心', time: '昨天 18:00',

@@ -1,5 +1,7 @@
 import { Fragment, startTransition, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { createPortal } from "react-dom";
+import { appConfiguration } from "./app-configuration.js";
 import { init, use } from "echarts/core";
 import { BarChart, LineChart, PieChart, RadarChart } from "echarts/charts";
 import {
@@ -65,6 +67,7 @@ import warningTaskFilterBridge from "./scenario/bridges/warning-task-filter.js?r
 import { createTemplateMessageMocks } from "./message-template-mocks";
 import MinePrevention from "./MinePrevention";
 import SpaceStructure from "./SpaceStructure";
+import { readSpaceStructure } from "./space-structure-data.js";
 import { MINE_APP_NAME, mineMenu } from "./mine-prevention-data";
 import WorkPermit from "./WorkPermit";
 import { WORK_PERMIT_APP_NAME, permitTypes, workPermitMenu } from "./work-permit-data";
@@ -92,6 +95,12 @@ const FLOW_CATEGORY_DICTIONARY_OPTIONS = [
 
 const PROTOTYPE_ANNOTATIONS_URL = `${import.meta.env.BASE_URL}prototype-annotations.json`;
 const PROTOTYPE_SPECIFICATION_URL = "https://my.feishu.cn/wiki/SFXWwVnkZiBKEukrNnqcmXRhn2e";
+const DEFAULT_SYSTEM_NAME = "智慧应急安全管理平台";
+const MAX_SYSTEM_NAME_LENGTH = 40;
+
+function normalizeSystemName(value) {
+  return typeof value === "string" ? value.trim().slice(0, MAX_SYSTEM_NAME_LENGTH) : "";
+}
 const lowCodePrototypeHtml = withInspectionFormBridge(rawLowCodePrototypeHtml);
 const warningPrototypeHtml = withInspectionWarningBridge(sourceWarningPrototypeHtml);
 const dynamicsPrototypeHtml = withInspectionDynamicsBridge(sourceDynamicsPrototypeHtml);
@@ -832,11 +841,11 @@ function IconButton({ label, children, active, onClick, badge }) {
   );
 }
 
-function AppNav({ active, onChange, onOpenSettings, brandLogo }) {
+function AppNav({ active, onChange, onOpenSettings, brandLogo, systemName }) {
   return (
     <aside className="app-nav" aria-label="主导航">
-      <div className="product-mark" aria-label="澄明工作台">
-        {brandLogo ? <img src={brandLogo} alt="企业 Logo" /> : "C"}
+      <div className="product-mark" role="img" aria-label={systemName} title={systemName}>
+        {brandLogo ? <img src={brandLogo} alt="" /> : <span aria-hidden="true">C</span>}
       </div>
       <nav>
         {navigation.map(({ label, icon: Icon }) => (
@@ -5546,7 +5555,7 @@ const safetyRiskPoints = [
 
 const safetyTrend = [42, 55, 48, 61, 57, 71, 64];
 
-function SafetyRiskOverview() {
+function SafetyRiskOverview({ systemName = DEFAULT_SYSTEM_NAME }) {
   const boardRef = useRef(null);
   const [activeLevel, setActiveLevel] = useState("全部");
   const [selectedPointId, setSelectedPointId] = useState("R-001");
@@ -5593,7 +5602,7 @@ function SafetyRiskOverview() {
         <div className="risk-board-brand">
           <span className="risk-board-mark" aria-hidden="true" />
           <div>
-            <p>智慧应急安全管理平台 / 安全驾驶舱</p>
+            <p>{systemName} / 安全驾驶舱</p>
             <h1 id="dashboard-title">安全风险总览</h1>
           </div>
         </div>
@@ -5804,7 +5813,7 @@ function SafetyRiskOverview() {
   );
 }
 
-function DashboardPage() {
+function DashboardPage({ systemName }) {
   const [selectedId, setSelectedId] = useState("safety");
   const active =
     dashboardItems.find((item) => item.id === selectedId) ?? dashboardItems[0];
@@ -5834,7 +5843,7 @@ function DashboardPage() {
         </aside>
         <div className="dashboard-content">
           {active.id === "safety" ? (
-            <SafetyRiskOverview />
+            <SafetyRiskOverview systemName={systemName} />
           ) : (
             <>
               <header className="dashboard-header">
@@ -5871,7 +5880,7 @@ function DashboardPage() {
   );
 }
 
-function EmbeddedDynamicsFrame({ view, title, className, focusFeedId = "", dynamicNumber = null, processApprovalDynamics = [], taskCompletionDynamics = [] }) {
+function EmbeddedDynamicsFrame({ view, title, className, systemName = DEFAULT_SYSTEM_NAME, focusFeedId = "", dynamicNumber = null, processApprovalDynamics = [], taskCompletionDynamics = [] }) {
   const embeddedDynamicsStyles = `
     .app-nav, .app-topbar, .nav-subpanel { display: none !important; }
     .page-shell, body.nav-shifted .page-shell { margin-left: 0 !important; }
@@ -5883,7 +5892,7 @@ function EmbeddedDynamicsFrame({ view, title, className, focusFeedId = "", dynam
     ${view === "feedno" ? ".nd-basic-aside .nd-publish, .nd-basic-aside .nd-follow { display: none !important; }" : ""}
   `;
   const srcDoc = dynamicsPrototypeHtml
-    .replace("</head>", `<style>${embeddedDynamicsStyles}</style></head>`)
+    .replace("</head>", () => `<style>${embeddedDynamicsStyles}</style><script>window.__workbenchSystemName = ${JSON.stringify(systemName).replaceAll("<", "\\u003c")};</script></head>`)
     .replace(
       "</body>",
       `<script>
@@ -6027,7 +6036,7 @@ function EmbeddedDynamicsFrame({ view, title, className, focusFeedId = "", dynam
   return <iframe key={`${view}-${focusFeedId || "all"}-${processApprovalDynamics.length}-${taskCompletionDynamics.length}`} className={className} srcDoc={srcDoc} title={title} />;
 }
 
-function EmbeddedDynamicsPage({ onAction, initialTab = "动态", focusFeedId = "", processApprovalDynamics = [], taskCompletionDynamics = [] }) {
+function EmbeddedDynamicsPage({ onAction, initialTab = "动态", focusFeedId = "", systemName, processApprovalDynamics = [], taskCompletionDynamics = [] }) {
   const [activeTab, setActiveTab] = useState(initialTab);
   const [libraryTab, setLibraryTab] = useState("全部");
   const [selectedCategory, setSelectedCategory] = useState("安全管理");
@@ -6162,6 +6171,7 @@ function EmbeddedDynamicsPage({ onAction, initialTab = "动态", focusFeedId = "
       {activeTab === "动态" ? (
         <EmbeddedDynamicsFrame
           className="embedded-dynamics-frame"
+          systemName={systemName}
           view="feed"
           focusFeedId={focusFeedId}
           title="动态"
@@ -6171,6 +6181,7 @@ function EmbeddedDynamicsPage({ onAction, initialTab = "动态", focusFeedId = "
       ) : selectedDynamicNumber ? (
         <EmbeddedDynamicsFrame
           className="embedded-dynamics-frame"
+          systemName={systemName}
           dynamicNumber={selectedDynamicNumber}
           title={`${selectedDynamicNumber.name}详情`}
           view="nodetail"
@@ -6337,6 +6348,10 @@ function EmbeddedDynamicsPage({ onAction, initialTab = "动态", focusFeedId = "
   );
 }
 
+function embeddedConfigurationScript(appId) {
+  return appId ? `<script>window.__configurationAppId=${JSON.stringify(appId).replaceAll("<", "\\u003c")};</script>` : "";
+}
+
 function EmbeddedTaskFrame({
   view,
   title,
@@ -6353,6 +6368,7 @@ function EmbeddedTaskFrame({
   frameRef = null,
   prototypeHtml = newTaskPrototypeHtml,
   myTaskTab = "t-exec",
+  appId,
 }) {
   const request = JSON.stringify({
     view,
@@ -6390,7 +6406,7 @@ function EmbeddedTaskFrame({
   const srcDoc = prototypeHtml
     .replace(
       "</head>",
-      `<style>${embeddedTaskStyles}</style></head>`,
+      `<style>${embeddedTaskStyles}</style>${embeddedConfigurationScript(appId)}</head>`,
     )
     .replace(
       "</body>",
@@ -6560,7 +6576,7 @@ function EmbeddedDescriptionSwitch({ checked, onChange }) {
   );
 }
 
-function TaskEmbeddedWorkspace({ view, label, className = "" }) {
+function TaskEmbeddedWorkspace({ view, label, className = "", appId }) {
   const [showDescription, setShowDescription] = useState(false);
 
   return (
@@ -6576,6 +6592,7 @@ function TaskEmbeddedWorkspace({ view, label, className = "" }) {
       </div>
       <div className="settings-lowcode-embed">
         <EmbeddedTaskFrame
+          appId={appId}
           view={view}
           title={label}
           showDescription={showDescription}
@@ -6585,7 +6602,7 @@ function TaskEmbeddedWorkspace({ view, label, className = "" }) {
   );
 }
 
-function EmbeddedWarningFrame({ view, title, showDescription = false, initialKeyword = "", initialTaskTab = "task-pending" }) {
+function EmbeddedWarningFrame({ view, title, showDescription = false, initialKeyword = "", initialTaskTab = "task-pending", appId }) {
   const descriptionWidth = 360;
   const embeddedWarningStyles = `
     .sidebar, .top-bar, .dev-doc-btn { display: none !important; }
@@ -6600,7 +6617,7 @@ function EmbeddedWarningFrame({ view, title, showDescription = false, initialKey
       z-index: 20;
     }
   `;
-  const embeddedHead = `<head><style>${embeddedWarningStyles}</style>`;
+  const embeddedHead = `<head><style>${embeddedWarningStyles}</style>${embeddedConfigurationScript(appId)}`;
   const srcDoc = warningPrototypeHtml
     .replace("<head>", embeddedHead)
     .replace(
@@ -6637,7 +6654,7 @@ function EmbeddedWarningFrame({ view, title, showDescription = false, initialKey
   );
 }
 
-function WarningEmbeddedWorkspace({ view, label, className = "" }) {
+function WarningEmbeddedWorkspace({ view, label, className = "", appId }) {
   const [showDescription, setShowDescription] = useState(false);
   return (
     <section
@@ -6652,6 +6669,7 @@ function WarningEmbeddedWorkspace({ view, label, className = "" }) {
       </div>
       <div className="settings-lowcode-embed">
         <EmbeddedWarningFrame
+          appId={appId}
           view={view}
           title={label}
           showDescription={showDescription}
@@ -6703,7 +6721,7 @@ function EmbeddedWarningsPage({ initialKeyword = "", initialTaskTab = "task-pend
   );
 }
 
-function EmbeddedLowCodePage({ module, view, showDescription = false }) {
+function EmbeddedLowCodePage({ module, view, showDescription = false, frameRef, fillWorksheetCanvas = false, appId }) {
   const query = new URLSearchParams({ module, ...(view ? { view } : {}) });
   // Inner worktable and flow pages run from Blob URLs, so their vendor files must
   // use a deployed application URL instead of a Blob-relative "./vendor" path.
@@ -6716,15 +6734,43 @@ function EmbeddedLowCodePage({ module, view, showDescription = false }) {
   const request = JSON.stringify({
     module,
     view,
+    configurationAppId: appId,
+    manageApplications: module === "app",
+    ...(module === "form" ? { spaceStructure: readSpaceStructure() } : {}),
     dictionaries: {
       // The embedded flow editor reads this as the system "流程分类" dictionary.
       flowCategory: FLOW_CATEGORY_DICTIONARY_OPTIONS,
     },
-  });
+  }).replaceAll("<", "\\u003c");
   const embeddedWorkspaceStyles = `
     #topbar, #appMenu, #left-panel > aside:first-child, .sidebar { display: none !important; }
+    ${module === "flow" ? "#mobileToggle { display: none !important; }" : ""}
     #left-panel { width: ${showDescription ? "80%" : "100%"} !important; }
     #right-panel, #divider, #notes { display: ${showDescription ? "block" : "none"} !important; }
+    ${module === "form" && fillWorksheetCanvas ? `
+      #scrollArea:has(> #designerView:not([hidden]) > #canvasScroll) { min-height: 0; overflow: hidden; }
+      #designerView:has(> #canvasScroll) { height: 100% !important; min-height: 0; }
+      #designerView > #canvasScroll { min-width: 0; min-height: 0; padding: 0 !important; overflow: auto; }
+      #canvasMaxWrap { display: flex; flex-direction: column; width: 100%; min-height: 100%; max-width: none !important; }
+      #canvasMaxWrap > :first-child { flex-wrap: wrap; }
+      #canvasMaxWrap > :first-child > :first-child { min-width: min(220px, 100%); }
+      #canvasMaxWrap > :first-child > :last-child { flex: 0 1 auto; flex-wrap: wrap; }
+      #canvas { flex: 1 0 auto; min-width: 0; min-height: 0 !important; }
+      @media (max-width: 900px) {
+        #designerView:has(> #canvasScroll) > aside:first-child { width: clamp(135px, 24vw, 220px) !important; }
+        #designerView:has(> #canvasScroll) > aside:last-child { width: clamp(160px, 30vw, 330px) !important; }
+      }
+      @media (max-width: 768px) {
+        ${showDescription ? "" : "#left-panel:has(#canvasScroll) { height: 100%; }"}
+      }
+      @media (max-width: 620px) {
+        #designerView:not([hidden]):has(> #canvasScroll) {
+          display: grid;
+          grid-template: min(110px, 19dvh) minmax(0, 1fr) min(130px, 23dvh) / minmax(0, 1fr);
+        }
+        #designerView:has(> #canvasScroll) > aside { width: 100% !important; min-height: 0; }
+      }
+    ` : ""}
   `;
   const embeddedHead = `<head><style>${embeddedWorkspaceStyles}</style>`;
   const srcDoc = lowCodePrototypeHtml
@@ -6745,6 +6791,7 @@ function EmbeddedLowCodePage({ module, view, showDescription = false }) {
   return (
     <section className="settings-lowcode-embed" aria-label={module}>
       <iframe
+        ref={frameRef}
         key={`${query.toString()}-${showDescription ? "with-description" : "workspace-only"}`}
         srcDoc={srcDoc}
         title="低代码平台"
@@ -6753,9 +6800,26 @@ function EmbeddedLowCodePage({ module, view, showDescription = false }) {
   );
 }
 
-function LowCodeEmbeddedWorkspace({ module, view, label }) {
+function LowCodeEmbeddedWorkspace({ module, view, label, fillWorksheetCanvas = false, appId }) {
   const [showDescription, setShowDescription] = useState(false);
+  const [application, setApplication] = useState(null);
+  const [applicationPage, setApplicationPage] = useState("工作表");
+  const frameRef = useRef(null);
+  useEffect(() => {
+    if (module !== "app") return undefined;
+    const onMessage = (event) => {
+      const child = frameRef.current?.contentDocument?.querySelector("#iframe-app");
+      if (!child || event.source !== child.contentWindow || event.data?.type !== "open-application-page") return;
+      const selected = appConfiguration.apps().find((item) => item.id === event.data.appId);
+      if (!selected) return;
+      setApplication(selected);
+      setApplicationPage("工作表");
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [module]);
   return (
+    <>
     <section className="settings-lowcode-page" aria-label={`${label}低代码页面`}>
       <div className="settings-lowcode-toolbar">
         <EmbeddedDescriptionSwitch
@@ -6767,8 +6831,34 @@ function LowCodeEmbeddedWorkspace({ module, view, label }) {
         module={module}
         view={view}
         showDescription={showDescription}
+        frameRef={frameRef}
+        fillWorksheetCanvas={fillWorksheetCanvas}
+        appId={appId}
       />
     </section>
+    {application && createPortal(
+      <section className="application-config-workspace" aria-label={`${application.name}应用页面`}>
+        <aside className="application-config-sidebar">
+          <div className="application-config-brand">
+            <button type="button" aria-label="返回应用配置" onClick={() => setApplication(null)}>‹</button>
+            <strong title={application.name}>{application.name}</strong>
+          </div>
+          <nav aria-label="应用配置导航">
+            {[[ "工作表", DocumentText24Regular ], [ "任务", ClipboardTask24Regular ], [ "流程", Flowchart24Regular ], [ "预警", ErrorCircle24Regular ]].map(([name, Icon]) => (
+              <button type="button" key={name} className={applicationPage === name ? "active" : ""} aria-current={applicationPage === name ? "page" : undefined} onClick={() => setApplicationPage(name)}><Icon />{name}</button>
+            ))}
+          </nav>
+        </aside>
+        <main className="application-config-content">
+          <header><h1>{applicationPage}</h1></header>
+          {applicationPage === "工作表" && <LowCodeEmbeddedWorkspace module="form" label="工作表" appId={application.id} fillWorksheetCanvas />}
+          {applicationPage === "流程" && <LowCodeEmbeddedWorkspace module="flow" label="流程" appId={application.id} />}
+          {applicationPage === "任务" && <TaskEmbeddedWorkspace view="view-template" label="任务" appId={application.id} className="settings-task-embed" />}
+          {applicationPage === "预警" && <WarningEmbeddedWorkspace view="warning-rule" label="预警" appId={application.id} className="settings-warning-embed" />}
+        </main>
+      </section>, document.body,
+    )}
+    </>
   );
 }
 
@@ -7086,30 +7176,6 @@ const settingsItems = [
     icon: ShieldCheckmark24Regular,
     title: "动态号管理",
     description: "管理动态号、关联业务与成员订阅范围。",
-  },
-  {
-    label: "工作表",
-    icon: DocumentText24Regular,
-    title: "工作表",
-    description: "管理常用工作表模板、字段与填报规则。",
-  },
-  {
-    label: "任务",
-    icon: ClipboardTask24Regular,
-    title: "任务",
-    description: "配置任务提醒、默认执行人和逾期处理规则。",
-  },
-  {
-    label: "流程",
-    icon: Flowchart24Regular,
-    title: "流程",
-    description: "维护审批模板、节点时限与流转通知。",
-  },
-  {
-    label: "预警",
-    icon: ErrorCircle24Regular,
-    title: "预警",
-    description: "维护预警规则、分级管控与处置统计。",
   },
   {
     label: "数据台",
@@ -8585,10 +8651,6 @@ function RbacPage({ onAction, roles, setRoles }) {
       name: "设置中心",
       children: [
         { name: "动态号管理" },
-        { name: "工作表" },
-        { name: "任务" },
-        { name: "流程" },
-        { name: "预警" },
         { name: "数据台" },
         { name: "数据看板" },
         { name: "应用中心" },
@@ -10843,6 +10905,10 @@ function EnterpriseSettings({ branding, onBrandingChange, onAction }) {
   const logoInputRef = useRef(null);
   const backgroundInputRef = useRef(null);
   const iconInputRef = useRef(null);
+  const systemNameDialogRef = useRef(null);
+  const systemNameInputRef = useRef(null);
+  const [systemNameDraft, setSystemNameDraft] = useState(branding.systemName);
+  const [systemNameError, setSystemNameError] = useState("");
   const [uploadError, setUploadError] = useState("");
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [iconPendingDeletion, setIconPendingDeletion] = useState(null);
@@ -10850,6 +10916,24 @@ function EnterpriseSettings({ branding, onBrandingChange, onAction }) {
   const [iconUploadName, setIconUploadName] = useState("");
   const [iconUploadFile, setIconUploadFile] = useState(null);
   const [iconUploadError, setIconUploadError] = useState("");
+  const openSystemNameDialog = () => {
+    setSystemNameDraft(branding.systemName);
+    setSystemNameError("");
+    systemNameDialogRef.current?.showModal();
+    systemNameInputRef.current?.focus();
+  };
+  const closeSystemNameDialog = () => systemNameDialogRef.current?.close();
+  const saveSystemName = (event) => {
+    event.preventDefault();
+    const systemName = normalizeSystemName(systemNameDraft);
+    if (!systemName) {
+      setSystemNameError("请输入系统名称");
+      return;
+    }
+    onBrandingChange((current) => ({ ...current, systemName }));
+    closeSystemNameDialog();
+    onAction("系统名称已更新");
+  };
   const uploadImage = (key, event) => {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -10958,6 +11042,16 @@ function EnterpriseSettings({ branding, onBrandingChange, onAction }) {
         <h1 id="enterprise-settings-title">企业设置</h1>
       </header>
       <div className="enterprise-settings-grid">
+        <section className="enterprise-setting-card enterprise-system-name-card">
+          <header><h2>系统名称</h2></header>
+          <div className="enterprise-system-name-preview">
+            <span className="enterprise-system-icon-preview" aria-hidden="true"><DocumentText24Regular /></span>
+            <p>{branding.systemName}</p>
+          </div>
+          <div className="enterprise-setting-actions">
+            <button type="button" aria-haspopup="dialog" onClick={openSystemNameDialog}>编辑名称</button>
+          </div>
+        </section>
         <section className="enterprise-setting-card">
           <header><h2>企业 Logo</h2></header>
           <div className="enterprise-logo-preview">
@@ -10996,6 +11090,36 @@ function EnterpriseSettings({ branding, onBrandingChange, onAction }) {
         <SpaceStructure />
       </div>
       {uploadError ? <p className="enterprise-upload-error" role="alert">{uploadError}</p> : null}
+      <dialog ref={systemNameDialogRef} className="management-dialog enterprise-system-name-dialog" aria-labelledby="edit-system-name-title">
+        <header>
+          <h2 id="edit-system-name-title">编辑系统名称</h2>
+          <button type="button" className="management-dialog-close" aria-label="关闭" onClick={closeSystemNameDialog}><DismissRegular /></button>
+        </header>
+        <form id="enterprise-system-name-form" className="management-dialog-body" onSubmit={saveSystemName}>
+          <label>
+            系统名称
+            <input
+              ref={systemNameInputRef}
+              maxLength={MAX_SYSTEM_NAME_LENGTH}
+              value={systemNameDraft}
+              onChange={(event) => {
+                setSystemNameDraft(event.target.value);
+                setSystemNameError("");
+              }}
+              aria-required="true"
+              aria-invalid={Boolean(systemNameError)}
+              aria-describedby="enterprise-system-name-help"
+            />
+          </label>
+          <p id="enterprise-system-name-help" role={systemNameError ? "alert" : undefined}>
+            {systemNameError || "保存后用于登录页、工作台和浏览器标签等位置。"}
+          </p>
+        </form>
+        <footer>
+          <button type="button" className="management-dialog-cancel" onClick={closeSystemNameDialog}>取消</button>
+          <button type="submit" className="management-dialog-primary" form="enterprise-system-name-form">保存名称</button>
+        </footer>
+      </dialog>
       {iconPickerOpen ? (
         <div className="management-dialog-layer" onMouseDown={() => setIconPickerOpen(false)} role="presentation">
           <section
@@ -11146,9 +11270,6 @@ function MenuManagementPage({ onAction }) {
       id: "settings", name: "设置中心", type: "目录", icon: "settings", sort: 8, path: "/settings", component: "", perms: "", visible: "显示", status: "启用", createdAt: "2026-08-20 09:00",
       children: [
         { id: "settings-dynamics", name: "动态号管理", type: "菜单", icon: "message", sort: 1, path: "dynamics", component: "DynamicsSettings", perms: "settings:dynamics:view", visible: "显示", status: "启用", createdAt: "2026-08-20 09:00", children: [] },
-        { id: "settings-worksheet", name: "工作表", type: "菜单", icon: "document", sort: 2, path: "worksheet", component: "EmbeddedLowCodePage", perms: "settings:worksheet:view", visible: "显示", status: "启用", createdAt: "2026-08-20 09:00", children: [] },
-        { id: "settings-task", name: "任务", type: "菜单", icon: "task", sort: 3, path: "task", component: "EmbeddedTaskFrame", perms: "settings:task:view", visible: "显示", status: "启用", createdAt: "2026-08-20 09:00", children: [] },
-        { id: "settings-flow", name: "流程", type: "菜单", icon: "flow", sort: 4, path: "flow", component: "EmbeddedLowCodePage", perms: "settings:flow:view", visible: "显示", status: "启用", createdAt: "2026-08-20 09:00", children: [] },
         {
           id: "system-settings", name: "系统设置", type: "目录", icon: "settings", sort: 8, path: "system", component: "", perms: "", visible: "显示", status: "启用", createdAt: "2026-08-20 09:00",
           children: [
@@ -11360,56 +11481,13 @@ function SettingsPage({
   const [organizations, setOrganizations] = useState(() => structuredClone(mockOrganizationTree));
   const [users, setUsers] = useState(() => structuredClone(mockOrganizationUsers));
   const [expandedMenu, setExpandedMenu] = useState(null);
-  const worksheetMenus = [
-    { label: "工作表单", module: "form" },
-  ];
-  const processMenus = [{ label: "流程中心", module: "flow" }];
-  const worksheetMenu = worksheetMenus.find((entry) => entry.label === selected);
-  const processMenu = processMenus.find((entry) => entry.label === selected);
-  const applicationCenterMenu =
-    selected === "应用中心" ? { label: "应用中心", module: "app" } : null;
-  const directSettingsLowCodeMenu =
-    selected === "工作表"
-      ? { label: "工作表", module: "form" }
-      : selected === "流程"
-        ? { label: "流程", module: "flow" }
-        : null;
-  const lowCodeMenu = directSettingsLowCodeMenu ?? applicationCenterMenu;
-  const taskPageMenus = [
-    { label: "任务模版", view: "view-template" },
-  ];
-  const taskPageMenu = selected === "任务"
-    ? { label: "任务", view: "view-template" }
-    : taskPageMenus.find((entry) => entry.label === selected);
-  const warningPageMenu =
-    selected === "预警" ? { label: "预警", view: "warning-rule" } : null;
-  const item =
-    settingsItems.find((entry) => entry.label === selected) ??
-    worksheetMenu ??
-    taskPageMenu ??
-    warningPageMenu ??
-    settingsItems[0];
+  const item = settingsItems.find((entry) => entry.label === selected) ?? settingsItems[0];
   const Icon = item.icon ?? DocumentText24Regular;
   const rowsBySetting = {
     动态号管理: [
       ["隐患整改逾期提醒", "整改期限前 24 小时通知", "已启用"],
       ["高风险作业预警", "出现预警时即时通知", "已启用"],
       ["安全检查动态", "每日汇总推送", "已启用"],
-    ],
-    工作表: [
-      ["岗位隐患排查表", "双重预防机制", "使用中"],
-      ["设备点检记录表", "设备管理", "使用中"],
-      ["动火作业申请表", "安全管理", "使用中"],
-    ],
-    任务: [
-      ["任务到期提醒", "截止前 2 小时", "已启用"],
-      ["任务指派通知", "站内消息 + 待办", "已启用"],
-      ["逾期升级规则", "超期 24 小时通知负责人", "已启用"],
-    ],
-    流程: [
-      ["动火作业申请", "安全管理部审批", "已发布"],
-      ["设备采购申请", "部门负责人审批", "已发布"],
-      ["外协队入场审核", "安环部备案", "已发布"],
     ],
     数据台: [
       ["设备运行台账", "每 30 分钟同步", "正常"],
@@ -11440,11 +11518,7 @@ function SettingsPage({
   const isDictionarySetting = selected === "字典管理";
   const isEnterpriseSetting = selected === "企业设置";
   const isBiSetting = selected === "数据看板";
-  const isLowCodeSetting = Boolean(lowCodeMenu);
-  const isWorksheetPageSetting = Boolean(worksheetMenu?.module);
-  const isTaskPageSetting = Boolean(taskPageMenu);
-  const isWarningPageSetting = Boolean(warningPageMenu);
-  const isProcessPageSetting = Boolean(processMenu);
+  const isApplicationCenter = selected === "应用中心";
   return (
     <section className="settings-page" aria-labelledby="settings-title">
       <div className="settings-layout">
@@ -11510,9 +11584,7 @@ function SettingsPage({
           !isBiSetting &&
           !isDynamicsSetting &&
           !isDictionarySetting &&
-          !isLowCodeSetting &&
-          !isTaskPageSetting &&
-          !isWarningPageSetting ? (
+          !isApplicationCenter ? (
             <header className="settings-header">
               <span className="settings-header-icon">
                 <Icon />
@@ -11534,6 +11606,7 @@ function SettingsPage({
             >
               <EmbeddedDynamicsFrame
                 className="settings-dynamics-frame"
+                systemName={branding.systemName}
                 view="feedno"
                 title="动态号管理"
               />
@@ -11548,24 +11621,8 @@ function SettingsPage({
             <DictionaryManagement onAction={onAction} />
           ) : isBiSetting ? (
             <BiScreenManager />
-          ) : isLowCodeSetting ? (
-            <LowCodeEmbeddedWorkspace
-              module={lowCodeMenu.module}
-              view={lowCodeMenu.view}
-              label={lowCodeMenu.label}
-            />
-          ) : isTaskPageSetting ? (
-            <TaskEmbeddedWorkspace
-              view={taskPageMenu.view}
-              label={taskPageMenu.label}
-              className="settings-task-embed"
-            />
-          ) : isWarningPageSetting ? (
-            <WarningEmbeddedWorkspace
-              view={warningPageMenu.view}
-              label={warningPageMenu.label}
-              className="settings-warning-embed"
-            />
+          ) : isApplicationCenter ? (
+            <LowCodeEmbeddedWorkspace module="app" label="应用中心" />
           ) : isUserCenter ? (
             <UserManagementCenter
               organizations={organizations}
@@ -11679,7 +11736,7 @@ function LoginPage({ onLogin, branding }) {
           {branding.logo ? <img src={branding.logo} alt="企业 Logo" /> : "C"}
         </div>
         <div className="login-brand-content">
-          <p>智慧应急安全管理平台</p>
+          <p>{branding.systemName}</p>
           <h1 id="login-brand-title">把安全工作放在一处，清晰推进。</h1>
           <span>面向矿山现场的任务、流程、预警和业务应用协同入口。</span>
           <ul>
@@ -11892,6 +11949,7 @@ function App() {
     try {
       const stored = JSON.parse(localStorage.getItem("enterprise-branding") ?? "{}");
       return {
+        systemName: normalizeSystemName(stored.systemName) || DEFAULT_SYSTEM_NAME,
         logo: typeof stored.logo === "string" ? stored.logo : "",
         loginBackground: typeof stored.loginBackground === "string" ? stored.loginBackground : "",
         systemIcon: typeof stored.systemIcon === "string" ? stored.systemIcon : "apps",
@@ -11910,6 +11968,7 @@ function App() {
       };
     } catch {
       return {
+        systemName: DEFAULT_SYSTEM_NAME,
         logo: "",
         loginBackground: "",
         systemIcon: "apps",
@@ -11951,6 +12010,9 @@ function App() {
   const [annotationsOpen, setAnnotationsOpen] = useState(true);
   const [prototypeAnnotations, setPrototypeAnnotations] = useState([]);
   const knownInspectionProcessIdsRef = useRef(new Set());
+  useEffect(() => {
+    if (!getBiShareId()) document.title = enterpriseBranding.systemName;
+  }, [enterpriseBranding.systemName]);
   useEffect(() => {
     try {
       localStorage.setItem("enterprise-branding", JSON.stringify(enterpriseBranding));
@@ -12452,6 +12514,7 @@ function App() {
         <AppNav
           active={activeNav}
           brandLogo={enterpriseBranding.logo}
+          systemName={enterpriseBranding.systemName}
           onOpenSettings={openSettings}
           onChange={(label) => {
             if (label === "工作台") {
@@ -12533,6 +12596,7 @@ function App() {
                 key={`${dynamicsInitial}-${dynamicsFocusFeedId || "all"}`}
                 initialTab={dynamicsInitial}
                 focusFeedId={dynamicsFocusFeedId}
+                systemName={enterpriseBranding.systemName}
                 processApprovalDynamics={processApprovalDynamics}
                 taskCompletionDynamics={taskCompletionDynamics}
                 onAction={showNotice}
@@ -12626,7 +12690,7 @@ function App() {
                 <header className="workbench-welcome">
                   <div>
                     <h1>
-                      智慧应急安全管理平台欢迎您，
+                      {enterpriseBranding.systemName}欢迎您，
                       <button
                         className="workbench-user-link"
                         onClick={openPersonalCenter}

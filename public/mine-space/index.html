@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>矿山安全空间态势组件 - 编辑器</title>
-  <link rel="stylesheet" href="mine-space/mine-space.css?v=alarm-bar-v1">
+  <link rel="stylesheet" href="mine-space/mine-space.css?v=space-props-v2">
   <!-- minefield-stack:begin -->
   <link rel="stylesheet" href="mine-space/minefield-stack.css?v=alarm-bar-v1">
   <!-- minefield-stack:end -->
@@ -27,8 +27,9 @@
   <div id="app"></div>
 
   <script src="mine-space/iso.js"></script>
-  <script src="mine-space/shapes.js"></script>
-  <script src="mine-space/mine-space.js?v=alarm-bar-v1"></script>
+  <script src="mine-space/shapes.js?v=lib-cats-v3"></script>
+  <script src="mine-space/first-district-layout.js?v=district-one-v2"></script>
+  <script src="mine-space/mine-space.js?v=space-props-v2"></script>
   <script src="mine-space/demo-layout.js"></script>
   <!-- minefield-stack:begin -->
   <script src="mine-space/minefield-stack.js?v=alarm-bar-v1"></script>
@@ -76,6 +77,9 @@
       if (window.parent === window) return;
       window.parent.postMessage({ source: 'mine-space', type: 'theme', theme: layout && layout.canvas ? layout.canvas.theme : 'sketch' }, window.location.origin);
     }
+    function persistLayout(layout, spaceId) {
+      localStorage.setItem(spaceId === undefined ? KEY : sceneKey(spaceId), JSON.stringify(layout));
+    }
 
     var ms = MineSpace.create('#app', {
       mode: isPreview ? 'preview' : 'edit',
@@ -102,8 +106,9 @@
       onEntrySpaceChange: function (spaceId) {
         try { localStorage.setItem(ENTRY_SPACE_KEY, spaceId || ''); } catch (e) {}
       },
+      onSave: persistLayout,
       onChange: function (layout, spaceId) {
-        localStorage.setItem(spaceId === undefined ? KEY : sceneKey(spaceId), JSON.stringify(layout));
+        persistLayout(layout, spaceId);
         syncTheme(layout);
         if (stackView) stackView.sync();
       },

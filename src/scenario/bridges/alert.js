@@ -40,11 +40,13 @@
   function sync() {
     view = host.views.alerts();
     alertsById = {};
-    if (typeof sheetPickerData !== "undefined" && sheetPickerData[0] && sheetPickerData[0].sheets.indexOf(view.sheet) < 0) sheetPickerData[0].sheets.unshift(view.sheet);
-    var ruleIds = view.rules.map(function (rule) { return rule.id; });
-    for (var index = ruleListData.length - 1; index >= 0; index -= 1) if (ruleIds.indexOf(ruleListData[index].id) >= 0) ruleListData.splice(index, 1);
-    view.rules.slice().reverse().forEach(function (rule) { ruleListData.unshift(rule); });
-    if (document.getElementById("ruleListBody") && typeof renderRuleList === "function") renderRuleList();
+    if (!window.__configurationAppId) {
+      if (typeof sheetPickerData !== "undefined" && sheetPickerData[0] && sheetPickerData[0].sheets.indexOf(view.sheet) < 0) sheetPickerData[0].sheets.unshift(view.sheet);
+      var ruleIds = view.rules.map(function (rule) { return rule.id; });
+      for (var index = ruleListData.length - 1; index >= 0; index -= 1) if (ruleIds.indexOf(ruleListData[index].id) >= 0) ruleListData.splice(index, 1);
+      view.rules.slice().reverse().forEach(function (rule) { ruleListData.unshift(rule); });
+      if (document.getElementById("ruleListBody") && typeof renderRuleList === "function") renderRuleList();
+    }
 
     document.querySelectorAll('[data-scenario="' + marker + '"]').forEach(function (node) { node.remove(); });
     var pending = [];
