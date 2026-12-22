@@ -5,9 +5,23 @@ export const DEFAULT_CONFIGURATION_APP = "a1";
 export const PROJECT_CONFIGURATION_APP = "a2";
 
 const builtinApps = [
-  ["a1", "企业OA系统"],
-  ["a2", "项目管理系统"],
-].map(([id, name]) => ({ id, name }));
+  { id: "a1", name: "企业OA系统", menus: [
+    { id: "am1", name: "人事", type: "folder", children: [
+      { id: "am1a", name: "请假申请单", type: "form", refId: "form1", roleIds: null },
+      { id: "am1b", name: "请假审批", type: "flow", refId: "p1", roleIds: ["r2"] },
+    ] },
+    { id: "am2", name: "财务", type: "folder", children: [
+      { id: "am2a", name: "报销单", type: "form", refId: "form2", roleIds: null },
+      { id: "am2b", name: "报销审批", type: "flow", refId: "p2", roleIds: ["r3"] },
+    ] },
+  ] },
+  { id: "a2", name: "项目管理系统", menus: [
+    { id: "bm1", name: "项目看板", type: "folder", children: [
+      { id: "bm1a", name: "研发任务", type: "form", refId: "form3", roleIds: null },
+      { id: "bm1b", name: "日常巡检任务", type: "task", refId: "TPL001", roleIds: null },
+    ] },
+  ] },
+];
 
 // These are prototype fixtures, not a migration of saved records.
 const fixtureOwners = {
@@ -104,7 +118,7 @@ function updateState(change) {
 function apps() {
   const configured = readState().apps || [];
   const all = new Map(builtinApps.map((app) => [app.id, app]));
-  configured.forEach((app) => all.set(app.id, app));
+  configured.forEach((app) => all.set(app.id, { ...all.get(app.id), ...app }));
   return copy(Array.from(all.values()));
 }
 

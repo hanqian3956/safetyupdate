@@ -3,6 +3,10 @@ import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
 import ApplicationBreadcrumb from "./ApplicationBreadcrumb";
 import { appConfiguration } from "./app-configuration.js";
+import {
+  createPermissionGroups, DATA_PERMISSION_SCOPES, permissionLeafIds,
+  selectDataPermissionTree, setDataScopesForGroup, SYSTEM_PERMISSION_GROUP_ID,
+} from "./role-permission-groups.js";
 import { init, use } from "echarts/core";
 import { BarChart, LineChart, PieChart, RadarChart } from "echarts/charts";
 import {
@@ -244,6 +248,7 @@ const apps = [
   { name: "应急管理", description: "预案与响应", icon: Lightbulb24Regular },
 ];
 
+const MANAGED_ROLES_STORAGE_KEY = "workbench-managed-roles-v1";
 const initialManagedRoles = [
   {
     id: "admin",
@@ -8678,10 +8683,6 @@ function RbacPage({ onAction, roles, setRoles }) {
       ],
     },
   ];
-  const leafMenus = (nodes) =>
-    nodes.flatMap((node) =>
-      node.children?.length ? leafMenus(node.children) : [node.name],
-    );
   const roleActionPermissions = {
     "设置中心/系统设置/角色权限": [
       "查看",
@@ -8705,10 +8706,6 @@ function RbacPage({ onAction, roles, setRoles }) {
         `应用/双重预防机制/隐患排查治理/隐患排查审批流程/${flow.title}`,
     ),
   ]);
-  const roleActionIdsForPath = (path) =>
-    (roleActionPermissions[path] ?? []).map(
-      (action) => `button:${path}:${action}`,
-    );
   const roleDataTabActionIdsForPath = (path) =>
     inspectionFormPermissionPaths.has(path)
       ? ["新增", "导入", "导出"].map(
@@ -8723,12 +8720,10 @@ function RbacPage({ onAction, roles, setRoles }) {
           ...(inspectionFormPermissionPaths.has(path) ? ["草稿箱"] : []),
         ]
       : [];
-  const roleTabIdsForPath = (path) =>
-    roleTabsForPath(path).map((tab) => `tab:${path}:${tab}`);
   const createRolePermissionTree = (nodes, parents = []) =>
     nodes.map((node) => {
       const path = [...parents, node.name];
-      const key = path.join("/");
+      const key = node.permissionKey ?? path.join("/");
       if (node.children?.length) {
         return {
           id: `menu:${key}`,
@@ -8770,23 +8765,7 @@ function RbacPage({ onAction, roles, setRoles }) {
           : undefined,
       };
     });
-  const rolePermissionTree = createRolePermissionTree(menuTree);
-  const rolePermissionLeafIds = (node) =>
-    node.children?.length
-      ? node.children.flatMap(rolePermissionLeafIds)
-      : [node.id];
-  const allRolePermissionIds = rolePermissionTree.flatMap(rolePermissionLeafIds);
-  const defaultExpandedRoleMenuIds = () => {
-    const collectExpandableIds = (nodes) =>
-      nodes.flatMap((node) =>
-        node.children?.length
-          ? [node.id, ...collectExpandableIds(node.children)]
-          : [],
-      );
-    return new Set(collectExpandableIds(rolePermissionTree));
-  };
-  const defaultDataMenuScopes = () =>
-    Object.fromEntries(leafMenus(menuTree).map((name) => [name, "仅自己"]));
+  const defaultRoleMenuIds = () => createRolePermissionTree(menuTree).flatMap(permissionLeafIds).slice(0, 40);
   // Role scope is limited to company-level nodes; departments are intentionally omitted.
   const roleCompanyTree = [
     {
@@ -8855,16 +8834,16 @@ function RbacPage({ onAction, roles, setRoles }) {
     document.addEventListener("pointerdown", closeOutsideCompanyPicker);
     return () => document.removeEventListener("pointerdown", closeOutsideCompanyPicker);
   }, [roleCompanyPickerOpen]);
-  const [roleMenus, setRoleMenus] = useState(
-    new Set(allRolePermissionIds.slice(0, 18)),
-  );
+  const [roleMenus, setRoleMenus] = useState(() => new Set());
   const [rolePermissionTab, setRolePermissionTab] = useState("menu");
-  const [expandedRoleMenuIds, setExpandedRoleMenuIds] = useState(
-    defaultExpandedRoleMenuIds,
-  );
+  const [permissionApps, setPermissionApps] = useState([]);
+  const [permissionGroupId, setPermissionGroupId] = useState(SYSTEM_PERMISSION_GROUP_ID);
+  const [permissionAppSearch, setPermissionAppSearch] = useState("");
+  const [menuExpansion, setMenuExpansion] = useState({});
+  const [collapsedDataGroups, setCollapsedDataGroups] = useState(() => new Set());
   const [confirmRole, setConfirmRole] = useState(null);
   const [dataRole, setDataRole] = useState(null);
-  const [dataMenuScopes, setDataMenuScopes] = useState(defaultDataMenuScopes);
+  const [dataMenuScopes, setDataMenuScopes] = useState({});
   const [assignRole, setAssignRole] = useState(null);
   const [assignOrganization, setAssignOrganization] = useState("group");
   const [selectedUserIds, setSelectedUserIds] = useState(["u-zhang"]);
@@ -8962,6 +8941,16 @@ function RbacPage({ onAction, roles, setRoles }) {
     { id: "u-zhou", name: "周杰", department: "人力资源部", organization: "human" },
     { id: "u-sun", name: "孙丽", department: "财务部", organization: "finance" },
   ];
+  const resetPermissionEditor = (role) => {
+    setPermissionApps(appConfiguration.apps());
+    setPermissionGroupId(SYSTEM_PERMISSION_GROUP_ID);
+    setPermissionAppSearch("");
+    setRoleMenus(new Set(role?.menuPermissionIds ?? defaultRoleMenuIds()));
+    setDataMenuScopes(role?.dataMenuScopes ?? {});
+    setRolePermissionTab("menu");
+    setMenuExpansion({});
+    setCollapsedDataGroups(new Set());
+  };
   const openCreate = () => {
     setRoleName("");
     setRoleNameError(false);
@@ -8969,10 +8958,7 @@ function RbacPage({ onAction, roles, setRoles }) {
     setRoleCompanyIds(syncRoleCompanySelection(["company-east-mine"]));
     setRoleCompanyPickerOpen(false);
     setRoleCompanyError(false);
-    setRoleMenus(new Set(allRolePermissionIds.slice(0, 40)));
-    setDataMenuScopes(defaultDataMenuScopes());
-    setRolePermissionTab("menu");
-    setExpandedRoleMenuIds(defaultExpandedRoleMenuIds());
+    resetPermissionEditor();
     setDialog({ mode: "create" });
   };
   const openEdit = (role) => {
@@ -8982,10 +8968,7 @@ function RbacPage({ onAction, roles, setRoles }) {
     setRoleCompanyIds(syncRoleCompanySelection(role.companyIds ?? ["company-east-mine"]));
     setRoleCompanyPickerOpen(false);
     setRoleCompanyError(false);
-    setRoleMenus(new Set(allRolePermissionIds.slice(0, 40)));
-    setDataMenuScopes(defaultDataMenuScopes());
-    setRolePermissionTab("menu");
-    setExpandedRoleMenuIds(defaultExpandedRoleMenuIds());
+    resetPermissionEditor(role);
     setDialog({ mode: "edit", role });
   };
   const saveRole = (event) => {
@@ -8999,11 +8982,12 @@ function RbacPage({ onAction, roles, setRoles }) {
       setRoleCompanyError(true);
       return;
     }
+    const permissionConfiguration = { menuPermissionIds: [...roleMenus], dataMenuScopes };
     if (dialog.mode === "edit")
       setRoles((current) =>
         current.map((item) =>
           item.id === dialog.role.id
-            ? { ...item, name, status: roleStatus, companyIds: roleCompanyIds }
+            ? { ...item, name, status: roleStatus, companyIds: roleCompanyIds, ...permissionConfiguration }
             : item,
         ),
       );
@@ -9017,6 +9001,7 @@ function RbacPage({ onAction, roles, setRoles }) {
           status: roleStatus,
           createdAt: "2026-08-12 10:30",
           companyIds: roleCompanyIds,
+          ...permissionConfiguration,
         },
       ]);
     setDialog(null);
@@ -9027,7 +9012,7 @@ function RbacPage({ onAction, roles, setRoles }) {
   const toggleMenu = (menu) =>
     setRoleMenus((current) => {
       const next = new Set(current);
-      const descendants = rolePermissionLeafIds(menu);
+      const descendants = permissionLeafIds(menu);
       const isFullySelected = descendants.every((id) => next.has(id));
       descendants.forEach((id) => {
         if (isFullySelected) next.delete(id);
@@ -9049,40 +9034,20 @@ function RbacPage({ onAction, roles, setRoles }) {
     });
     setRoleCompanyError(false);
   };
-  const toggleRoleMenuExpanded = (menuId) =>
-    setExpandedRoleMenuIds((current) => {
-      const next = new Set(current);
-      next.has(menuId) ? next.delete(menuId) : next.add(menuId);
-      return next;
-    });
-  const selectedDataPermissionTree = (nodes, parents = []) =>
-    nodes.flatMap((node) => {
-      const path = [...parents, node.name];
-      if (node.children?.length) {
-        const children = selectedDataPermissionTree(node.children, path);
-        return children.length ? [{ ...node, children }] : [];
-      }
-
-      // A page is available for data authorization once its menu is granted.
-      const pageKey = path.join("/");
-      const pageGranted = roleMenus.has(`page:${pageKey}`)
-        || roleActionIdsForPath(pageKey).some((id) => roleMenus.has(id))
-        || roleTabIdsForPath(pageKey).some((id) => roleMenus.has(id))
-        || roleDataTabActionIdsForPath(pageKey).some((id) => roleMenus.has(id));
-      return pageGranted ? [node] : [];
-    });
-  const dataPermissionMenuTree = selectedDataPermissionTree(menuTree);
-  const dataPermissionLeafCount = leafMenus(dataPermissionMenuTree).length;
-  const setAllDataPermissionScopes = (scope) =>
-    setDataMenuScopes((current) => ({
-      ...current,
-      ...Object.fromEntries(
-        leafMenus(dataPermissionMenuTree).map((name) => [name, scope]),
-      ),
-    }));
-  const MenuTree = ({ nodes }) => (
+  const [systemPermissionGroup, ...applicationPermissionGroups] = createPermissionGroups(menuTree, permissionApps);
+  const activePermissionGroup = applicationPermissionGroups.find((group) => group.id === permissionGroupId) ?? systemPermissionGroup;
+  const normalizedPermissionAppSearch = permissionAppSearch.trim().toLowerCase();
+  const visiblePermissionGroups = applicationPermissionGroups.filter((group) => group.name.toLowerCase().includes(normalizedPermissionAppSearch));
+  const activeRoleMenuTree = dialog ? createRolePermissionTree(activePermissionGroup.menus, activePermissionGroup.parents) : [];
+  const activeDataPermissionTree = selectDataPermissionTree(activeRoleMenuTree, roleMenus);
+  const dataPermissionMenuTree = dataRole
+    ? selectDataPermissionTree(createRolePermissionTree(menuTree), new Set(dataRole.menuPermissionIds ?? defaultRoleMenuIds()))
+    : [];
+  const renderRoleMenuTree = (nodes, depth = 0) => (
     <ul className="role-menu-tree">
-      {nodes.map((node, index) => (
+      {nodes.map((node, index) => {
+        const expanded = menuExpansion[node.id] ?? (depth === 0);
+        return (
         <li
           className={
             node.type === "button"
@@ -9104,7 +9069,7 @@ function RbacPage({ onAction, roles, setRoles }) {
               <RolePermissionCheckbox
                 node={node}
                 selectedIds={roleMenus}
-                getLeafIds={rolePermissionLeafIds}
+                getLeafIds={permissionLeafIds}
                 onToggle={toggleMenu}
               />
               <span>{node.name}</span>
@@ -9112,21 +9077,21 @@ function RbacPage({ onAction, roles, setRoles }) {
             {node.children ? (
               <button
                 type="button"
-                className={`role-menu-expand ${
-                  expandedRoleMenuIds.has(node.id) ? "expanded" : ""
-                }`}
-                aria-label={`${expandedRoleMenuIds.has(node.id) ? "收起" : "展开"}${node.name}`}
-                onClick={() => toggleRoleMenuExpanded(node.id)}
+                className={`role-menu-expand${expanded ? " expanded" : ""}`}
+                aria-label={`${expanded ? "收起" : "展开"}${node.name}`}
+                aria-expanded={expanded}
+                onClick={() => setMenuExpansion((current) => ({ ...current, [node.id]: !(current[node.id] ?? (depth === 0)) }))}
               >
                 <ChevronRight24Regular />
               </button>
             ) : null}
           </div>
-          {node.children && expandedRoleMenuIds.has(node.id) ? (
-            <MenuTree nodes={node.children} />
+          {node.children && expanded ? (
+            renderRoleMenuTree(node.children, depth + 1)
           ) : null}
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
   const renderRoleCompanyTree = (nodes) => (
@@ -9230,8 +9195,8 @@ const organizationLeafIds = (node) =>
         .filter((user) => ["safety", "equipment", "production"].includes(user.organization))
         .map((user) => user.id),
     });
-    setDataMenuScopes(defaultDataMenuScopes());
-    setExpandedRoleMenuIds(defaultExpandedRoleMenuIds());
+    setDataMenuScopes(role.dataMenuScopes ?? {});
+    setCollapsedDataGroups(new Set());
   };
   const toggleDataPermissionOrganization = (organization) => {
     const organizationIds = organizationLeafIds(organization);
@@ -9314,46 +9279,47 @@ const organizationLeafIds = (node) =>
       ))}
     </ul>
   );
-  const renderDataPermissionMenuTree = (nodes, parents = []) =>
+  const renderDataPermissionMenuTree = (nodes) =>
     nodes.map((node) => {
-      const path = [...parents, node.name];
-      const nodeId = `${node.children?.length ? "menu" : "page"}:${path.join("/")}`;
-      const hasChildren = Boolean(node.children?.length);
+      const expanded = !collapsedDataGroups.has(node.id);
 
-      return hasChildren ? (
-        <li className="data-permission-menu-group" key={nodeId}>
+      return node.children?.length ? (
+        <li className="data-permission-menu-group" key={node.id}>
           <div className="data-permission-menu-group-title">
             <strong>{node.name}</strong>
             <button
               type="button"
-              className={expandedRoleMenuIds.has(nodeId) ? "expanded" : ""}
-              aria-label={`${expandedRoleMenuIds.has(nodeId) ? "收起" : "展开"}${node.name}`}
-              onClick={() => toggleRoleMenuExpanded(nodeId)}
+              className={expanded ? "expanded" : ""}
+              aria-label={`${expanded ? "收起" : "展开"}${node.name}`}
+              aria-expanded={expanded}
+              onClick={() => setCollapsedDataGroups((current) => {
+                const next = new Set(current);
+                if (next.has(node.id)) next.delete(node.id);
+                else next.add(node.id);
+                return next;
+              })}
             >
               <ChevronRight24Regular />
             </button>
           </div>
-          {expandedRoleMenuIds.has(nodeId) ? (
-            <ul>{renderDataPermissionMenuTree(node.children, path)}</ul>
+          {expanded ? (
+            <ul>{renderDataPermissionMenuTree(node.children)}</ul>
           ) : null}
         </li>
       ) : (
-        <li className="data-permission-menu-leaf" key={nodeId}>
+        <li className="data-permission-menu-leaf" key={node.id}>
           <span>{node.name}</span>
           <select
             aria-label={`${node.name}数据权限范围`}
-            value={dataMenuScopes[node.name] ?? "全部"}
+            value={dataMenuScopes[node.id] ?? "仅自己"}
             onChange={(event) =>
               setDataMenuScopes((current) => ({
                 ...current,
-                [node.name]: event.target.value,
+                [node.id]: event.target.value,
               }))
             }
           >
-            <option>全部</option>
-            <option>本公司及以下</option>
-            <option>本部门及以下</option>
-            <option>仅自己</option>
+            {DATA_PERMISSION_SCOPES.map((scope) => <option key={scope}>{scope}</option>)}
           </select>
         </li>
       );
@@ -9518,6 +9484,8 @@ const organizationLeafIds = (node) =>
                 <button
                   type="button"
                   role="tab"
+                  id="role-menu-permissions-tab"
+                  aria-controls="role-permissions-panel"
                   aria-selected={rolePermissionTab === "menu"}
                   className={rolePermissionTab === "menu" ? "active" : ""}
                   onClick={() => setRolePermissionTab("menu")}
@@ -9527,6 +9495,8 @@ const organizationLeafIds = (node) =>
                 <button
                   type="button"
                   role="tab"
+                  id="role-data-permissions-tab"
+                  aria-controls="role-permissions-panel"
                   aria-selected={rolePermissionTab === "data"}
                   className={rolePermissionTab === "data" ? "active" : ""}
                   onClick={() => setRolePermissionTab("data")}
@@ -9534,36 +9504,81 @@ const organizationLeafIds = (node) =>
                   数据权限
                 </button>
               </nav>
-              {rolePermissionTab === "menu" ? (
-                <section className="role-menu-selector" role="tabpanel">
-                  <header>
-                    <b>菜单权限</b>
-                    <span>按菜单与页面选择可访问范围</span>
-                  </header>
-                  <MenuTree nodes={rolePermissionTree} />
-                </section>
-              ) : (
-                <section className="role-data-selector" role="tabpanel">
-                  <header>
-                    <b>授权项</b>
-                    <div className="role-data-permission-header-actions">
-                      <span>全部设置为：</span>
-                      {['全部', '本公司及以下', '本部门及以下', '仅自己'].map((scope) => (
-                        <button
-                          type="button"
-                          key={scope}
-                          onClick={() => setAllDataPermissionScopes(scope)}
-                        >
-                          {scope}
-                        </button>
-                      ))}
-                    </div>
-                  </header>
-                  <div className="data-permission-menu-panel">
-                    <ul>{renderDataPermissionMenuTree(dataPermissionMenuTree)}</ul>
+              <div className="role-permission-workspace">
+                <aside className="role-permission-sidebar" aria-label="权限分组">
+                  <button
+                    type="button"
+                    className="role-permission-group role-permission-system"
+                    aria-pressed={activePermissionGroup.id === systemPermissionGroup.id}
+                    onClick={() => setPermissionGroupId(systemPermissionGroup.id)}
+                  >
+                    <span>{systemPermissionGroup.name}</span><ChevronRight24Regular aria-hidden="true" />
+                  </button>
+                  <div className="role-permission-app-header">
+                    <b>应用列表</b><span>{applicationPermissionGroups.length} 个</span>
                   </div>
+                  <input
+                    className="role-permission-app-search"
+                    type="search"
+                    aria-label="搜索应用名称"
+                    placeholder="搜索应用名称"
+                    value={permissionAppSearch}
+                    maxLength={50}
+                    onChange={(event) => setPermissionAppSearch(event.target.value)}
+                    onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }}
+                  />
+                  <div className="role-permission-app-list">
+                    {visiblePermissionGroups.map((group) => (
+                      <button
+                        key={group.id}
+                        type="button"
+                        className="role-permission-group"
+                        aria-pressed={activePermissionGroup.id === group.id}
+                        onClick={() => setPermissionGroupId(group.id)}
+                      >
+                        <span title={group.name}>{group.name}</span><ChevronRight24Regular aria-hidden="true" />
+                      </button>
+                    ))}
+                    {!visiblePermissionGroups.length && <p className="role-permission-empty">未找到匹配的应用</p>}
+                  </div>
+                </aside>
+                <section
+                  id="role-permissions-panel"
+                  className={rolePermissionTab === "menu" ? "role-menu-selector" : "role-data-selector"}
+                  role="tabpanel"
+                  aria-labelledby={rolePermissionTab === "menu" ? "role-menu-permissions-tab" : "role-data-permissions-tab"}
+                >
+                  {rolePermissionTab === "menu" ? (
+                    <>
+                      <header><b>{activePermissionGroup.name}</b><span>菜单 / 页面 / 按钮</span></header>
+                      {activeRoleMenuTree.length ? renderRoleMenuTree(activeRoleMenuTree) : (
+                        <p className="role-permission-empty">当前应用暂无菜单，请先在应用中心添加菜单。</p>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <header>
+                        <b>{activePermissionGroup.name} · 授权项</b>
+                        {activeDataPermissionTree.length > 0 && <div className="role-data-permission-header-actions">
+                          <span>本组全部设置为：</span>
+                          {DATA_PERMISSION_SCOPES.map((scope) => (
+                            <button
+                              type="button"
+                              key={scope}
+                              onClick={() => setDataMenuScopes((current) => setDataScopesForGroup(current, activeDataPermissionTree, scope))}
+                            >
+                              {scope}
+                            </button>
+                          ))}
+                        </div>}
+                      </header>
+                      {activeDataPermissionTree.length ? <div className="data-permission-menu-panel">
+                        <ul>{renderDataPermissionMenuTree(activeDataPermissionTree)}</ul>
+                      </div> : <p className="role-permission-empty">当前分组暂无已授权的页面，请先配置菜单权限。</p>}
+                    </>
+                  )}
                 </section>
-              )}
+              </div>
             </div>
             <footer>
               <button
@@ -9687,7 +9702,7 @@ const organizationLeafIds = (node) =>
                       <h3>授权项</h3>
                       <p>仅对没有下级菜单的功能配置数据权限</p>
                     </div>
-                    <span>{dataPermissionLeafCount} 项</span>
+                    <span>{dataPermissionMenuTree.flatMap(permissionLeafIds).length} 项</span>
                   </header>
                   <div className="data-permission-menu-panel">
                     <ul>{renderDataPermissionMenuTree(dataPermissionMenuTree)}</ul>
@@ -12004,9 +12019,18 @@ function InputLengthGuard() {
 
 function App() {
   const [authenticated, setAuthenticated] = useState(false);
-  const [managedRoles, setManagedRoles] = useState(() =>
-    initialManagedRoles.map((role) => ({ ...role })),
-  );
+  const [managedRoles, setManagedRoles] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(MANAGED_ROLES_STORAGE_KEY));
+      if (Array.isArray(saved) && saved.every((role) => typeof role?.id === "string" && typeof role.name === "string")) return saved;
+    } catch { /* Use the default roles if browser storage is unavailable. */ }
+    return initialManagedRoles.map((role) => ({ ...role }));
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(MANAGED_ROLES_STORAGE_KEY, JSON.stringify(managedRoles));
+    } catch { /* Role changes are still available for the current session. */ }
+  }, [managedRoles]);
   const [enterpriseBranding, setEnterpriseBranding] = useState(() => {
     try {
       const stored = JSON.parse(localStorage.getItem("enterprise-branding") ?? "{}");
