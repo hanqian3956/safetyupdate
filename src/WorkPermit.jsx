@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import PermitQualifications from "./PermitQualifications";
 import {
@@ -13,6 +13,12 @@ import "./work-permit.css";
 
 const STORAGE_KEY = "work-permit-management-v1";
 const CURRENT_USER = "张宇";
+const applicationPages = [
+  { id: "wp-create", name: "发起申请" },
+  { id: "wp-mine", name: "申请记录" },
+  { id: "wp-drafts", name: "草稿箱" },
+];
+const workspaceMenu = workPermitMenu.map((group) => group.id === "wp-apply" ? { ...group, children: applicationPages } : group);
 
 const getType = (id) => permitTypes.find((item) => item.id === id) || permitTypes[0];
 const formatStatus = (status) => statusMeta[status] || { tone: "draft", label: status };
@@ -66,11 +72,15 @@ function WorkPermit({ onAction, onSwitchApplication, AppSwitcher, Pagination, on
 
   useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(permits)), [permits]);
   const updatePermit = (id, patch, event) => setPermits((items) => items.map((item) => item.id === id ? { ...item, ...patch, updated: nowText(), logs: event ? [...(item.logs || []), event] : item.logs } : item));
-  const isApplicationTab = ["wp-create", "wp-mine", "wp-drafts"].includes(active);
-  const pageName = useMemo(() => isApplicationTab ? "作业申请" : workPermitMenu.flatMap((group) => group.children).find((item) => item.id === active)?.name || "作业安全总览", [active, isApplicationTab]);
+  const applicationPage = applicationPages.find((item) => item.id === active);
+  const pageName = workspaceMenu.flatMap((group) => group.children).find((item) => item.id === active)?.name || "作业安全总览";
   const currentPermits = permits.filter((permit) => (keyword ? `${permit.id}${permit.title}${permit.area}${permit.lead}`.includes(keyword) : true) && (filterStatus === "全部" || permit.status === filterStatus));
 
-  const selectPage = (id) => { setActive(id); setKeyword(""); setFilterStatus("全部"); setPage(1); };
+  const selectPage = (id) => {
+    setActive(id);
+    if (applicationPages.some((item) => item.id === id)) setExpanded(["wp-apply"]);
+    setKeyword(""); setFilterStatus("全部"); setPage(1);
+  };
   const toggleGroup = (id) => setExpanded((items) => items.includes(id) ? items.filter((item) => item !== id) : [id]);
   const openPermit = (permit, mode = "view") => setDialog({ kind: "detail", permit, mode });
   const startPermit = (permit) => setDialog({ kind: "start", permit, checks: { people: false, disclosure: false, measure: false, test: permit.type !== "space" } });
@@ -95,7 +105,7 @@ function WorkPermit({ onAction, onSwitchApplication, AppSwitcher, Pagination, on
   const renderContent = () => {
     if (active === "wp-safety-overview") return <Overview permits={permits} onNavigate={selectPage} onOpen={openPermit} />;
     if (active === "wp-distribution") return <Distribution permits={permits} onOpen={openPermit} />;
-    if (isApplicationTab) return <ApplicationWorkspace activeTab={active} permits={permits} onTabChange={selectPage} onSave={addPermit} onOpen={openPermit} onEdit={(permit) => setDialog({ kind: "edit", permit })} onWithdraw={(permit) => { updatePermit(permit.id, { status: "已撤回" }, { at: nowText(), actor: CURRENT_USER, action: "撤回申请" }); onAction?.("作业票已撤回"); }} />;
+    if (applicationPage) return <ApplicationWorkspace activePage={active} pageName={pageName} permits={permits} onSave={addPermit} onOpen={openPermit} onEdit={(permit) => setDialog({ kind: "edit", permit })} onWithdraw={(permit) => { updatePermit(permit.id, { status: "已撤回" }, { at: nowText(), actor: CURRENT_USER, action: "撤回申请" }); onAction?.("作业票已撤回"); }} />;
     if (active === "wp-pending") return <TicketList title="待我审批" kicker="审批中心" permits={filteredBy((item) => item.approver === CURRENT_USER && item.status === "审批中")} onOpen={openPermit} actionLabel="审批" onAction={(permit) => setDialog({ kind: "review", permit, opinion: "" })} />;
     if (active === "wp-approved") return <TicketList title="已审批" kicker="审批中心" permits={filteredBy((item) => item.approver === CURRENT_USER && ["待开工", "作业中", "待验收", "已关闭", "已暂停"].includes(item.status))} onOpen={openPermit} />;
     if (active === "wp-cc") return <TicketList title="抄送我的" kicker="审批中心" permits={filteredBy((item) => item.cc?.includes(CURRENT_USER))} onOpen={openPermit} />;
@@ -117,9 +127,9 @@ function WorkPermit({ onAction, onSwitchApplication, AppSwitcher, Pagination, on
   return <div className="wp-app">
     <aside className="wp-sidebar">
       <AppSwitcher currentName={WORK_PERMIT_APP_NAME} onSelect={onSwitchApplication} />
-      <nav className="wp-nav">{workPermitMenu.map((group) => {
+      <nav className="wp-nav">{workspaceMenu.map((group) => {
         const direct = group.children.length === 1;
-        const groupActive = group.children.some((item) => item.id === active) || (group.id === "wp-apply" && isApplicationTab);
+        const groupActive = group.children.some((item) => item.id === active);
         return <div className="wp-nav-group" key={group.id}><button className={`wp-nav-parent ${expanded.includes(group.id) ? "is-open" : ""} ${groupActive ? "is-active" : ""}`} onClick={() => direct ? selectPage(group.children[0].id) : toggleGroup(group.id)}><span>{group.name}</span>{!direct && <i>⌄</i>}</button>{!direct && expanded.includes(group.id) && <div className="wp-nav-children">{group.children.map((item) => <button className={active === item.id ? "is-active" : ""} key={item.id} onClick={() => selectPage(item.id)}>{item.name}</button>)}</div>}</div>;
       })}</nav>
     </aside>
@@ -172,16 +182,14 @@ function CreatePermit({ onSave, initial, dialog, onClose, embedded = false }) {
   return <section className="wp-panel wp-create-panel"><SectionTitle title="发起作业票" />{content}</section>;
 }
 
-function ApplicationWorkspace({ activeTab, permits, onTabChange, onSave, onOpen, onEdit, onWithdraw }) {
-  const tabs = [{ id: "wp-create", label: "页面" }, { id: "wp-mine", label: "数据" }, { id: "wp-drafts", label: "草稿箱" }];
+function ApplicationWorkspace({ activePage, pageName, permits, onSave, onOpen, onEdit, onWithdraw }) {
   const submitted = permits.filter((item) => item.requester === CURRENT_USER && item.status !== "草稿");
   const drafts = permits.filter((item) => item.requester === CURRENT_USER && item.status === "草稿");
-  return <section className="wp-panel wp-application-workspace">
-    <div className="wp-page-tabs">{tabs.map((tab) => <button key={tab.id} className={activeTab === tab.id ? "is-active" : ""} onClick={() => onTabChange(tab.id)}>{tab.label}{tab.id === "wp-drafts" && drafts.length ? <em>{drafts.length}</em> : null}</button>)}</div>
+  return <section className="wp-panel wp-application-workspace" aria-label={pageName}>
     <div className="wp-application-body">
-      {activeTab === "wp-create" && <CreatePermit onSave={onSave} embedded />}
-      {activeTab === "wp-mine" && <div className="wp-application-list"><SectionTitle title="我发起的作业票" action={<span className="wp-count">共 {submitted.length} 项</span>} /><PermitTable permits={submitted} actions={[{ label: "查看", onClick: onOpen }, { label: "撤回", tone: "danger", onClick: onWithdraw, disabled: (permit) => permit.status !== "审批中" }]} /></div>}
-      {activeTab === "wp-drafts" && <div className="wp-application-list"><SectionTitle title="草稿箱" action={<span className="wp-count">共 {drafts.length} 项</span>} /><PermitTable permits={drafts} actions={[{ label: "继续填报", tone: "primary", onClick: onEdit }, { label: "查看", onClick: onOpen }]} empty="暂无未提交的作业票草稿" /></div>}
+      {activePage === "wp-create" && <CreatePermit onSave={onSave} embedded />}
+      {activePage === "wp-mine" && <div className="wp-application-list"><p className="wp-application-count">共 {submitted.length} 项</p><PermitTable permits={submitted} actions={[{ label: "查看", onClick: onOpen }, { label: "撤回", tone: "danger", onClick: onWithdraw, disabled: (permit) => permit.status !== "审批中" }]} /></div>}
+      {activePage === "wp-drafts" && <div className="wp-application-list"><p className="wp-application-count">共 {drafts.length} 项</p><PermitTable permits={drafts} actions={[{ label: "继续填报", tone: "primary", onClick: onEdit }, { label: "查看", onClick: onOpen }]} empty="暂无未提交的作业票草稿" /></div>}
     </div>
   </section>;
 }

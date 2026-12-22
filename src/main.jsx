@@ -1,6 +1,7 @@
 import { Fragment, startTransition, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
+import ApplicationBreadcrumb from "./ApplicationBreadcrumb";
 import { appConfiguration } from "./app-configuration.js";
 import { init, use } from "echarts/core";
 import { BarChart, LineChart, PieChart, RadarChart } from "echarts/charts";
@@ -3828,6 +3829,8 @@ function DualPreventionPage({
   onAction,
   onSwitchApplication,
   embedded = false,
+  breadcrumbAncestors = ["双重预防管理", "隐患排查治理"],
+  breadcrumbPageName,
   onSubmitApproval,
   approvalDrafts,
   setApprovalDrafts,
@@ -3848,7 +3851,7 @@ function DualPreventionPage({
   const [activeForm, setActiveForm] = useState(initialOpenForm);
   const [selectedForm, setSelectedForm] = useState(initialFormTitle);
   const [submitted, setSubmitted] = useState(false);
-  const [inspectionTab, setInspectionTab] = useState("页面");
+  const [inspectionView, setInspectionView] = useState("页面");
   const [formSource, setFormSource] = useState(initialFormSource);
   const [approvalDraftRestore, setApprovalDraftRestore] = useState(null);
   const [selectedApprovalDraft, setSelectedApprovalDraft] = useState(null);
@@ -3871,7 +3874,7 @@ function DualPreventionPage({
       if (event.data?.type === "prevention-task-publish-back") {
         setActiveForm(false);
         setSubmitted(false);
-        setInspectionTab("页面");
+        setInspectionView("页面");
         setHasUnsavedFormChanges(false);
       }
     };
@@ -3948,7 +3951,7 @@ function DualPreventionPage({
         }
         return;
       }
-      setInspectionTab("草稿箱");
+      setInspectionView("草稿箱");
     };
     const handleTaskPublishDirty = (event) => {
       if (event.data?.type !== "prevention-task-publish-dirty") return;
@@ -3967,6 +3970,7 @@ function DualPreventionPage({
     form = preventionForms[0],
     source = "岗位隐患排查清单",
     draft = null,
+    view = "页面",
   ) => {
     setSelectedForm(form.title);
     setFormSource(source);
@@ -3974,7 +3978,7 @@ function DualPreventionPage({
     setApprovalDraftRestore(null);
     setActiveForm(true);
     setSubmitted(false);
-    setInspectionTab("页面");
+    setInspectionView(view);
     setHasUnsavedFormChanges(false);
     setPendingFormNavigation(null);
   };
@@ -4131,13 +4135,6 @@ function DualPreventionPage({
     setSelectedApprovalDraft(draft);
     setHasUnsavedFormChanges(false);
     onAction(`${activeFormRecord.title}已暂存到草稿箱`);
-  };
-  const switchInspectionTab = (tab) => {
-    setInspectionTab(tab);
-  };
-  const requestInspectionTabChange = (tab) => {
-    if (tab === inspectionTab) return;
-    switchInspectionTab(tab);
   };
   const requestPreventionPageChange = (item) => {
     if (activeForm && hasUnsavedFormChanges) {
@@ -4311,34 +4308,18 @@ function DualPreventionPage({
         {activeForm ? (
           <section
             className="inspection-form-view"
-            aria-labelledby="inspection-form-title"
+            aria-label={activeFormRecord.title}
           >
-            <div className="prevention-breadcrumb">
-              <span>双重预防管理</span>
-              <ChevronRight24Regular />
-              <span>隐患排查治理</span>
-              <ChevronRight24Regular />
-              <button
-                onClick={() => requestPreventionPageChange(formSource)}
-              >
-                {formSource}
-              </button>
-              <ChevronRight24Regular />
-              <strong id="prevention-page-title">在线填报</strong>
-            </div>
-            <nav className="inspection-view-tabs" aria-label="表单视图">
-              {["页面", "数据", "草稿箱"].map((tab) => (
-                <button
-                  key={tab}
-                  className={inspectionTab === tab ? "active" : ""}
-                  onClick={() => requestInspectionTabChange(tab)}
-                >
-                  {tab}
-                </button>
-              ))}
-            </nav>
+            <ApplicationBreadcrumb
+              ancestors={[...breadcrumbAncestors, {
+                label: breadcrumbPageName ?? formSource,
+                onClick: () => requestPreventionPageChange(formSource),
+              }]}
+              current={inspectionView === "页面" ? "在线填报" : inspectionView === "数据" ? "历史数据" : "草稿箱"}
+              currentId="prevention-page-title"
+            />
             <>
-              <div className="inspection-page-panel" hidden={inspectionTab !== "页面"}>
+              {inspectionView === "页面" ? <div className="inspection-page-panel">
               {isInspectionTask ? (
                 <EmbeddedTaskFrame
                   frameRef={taskPublishFrameRef}
@@ -4358,25 +4339,6 @@ function DualPreventionPage({
               onChange={() => setHasUnsavedFormChanges(true)}
               onSubmit={submitForm}
             >
-              <header className="inspection-form-header">
-                <div>
-                  <h1 id="inspection-form-title">{activeFormRecord.title}</h1>
-                  <span>
-                    {isApprovalFlow
-                      ? "请如实填写隐患情况，提交后将进入审批流程。"
-                      : isInspectionTask
-                        ? "请配置本次隐患排查任务，带 * 的项目为必填项。"
-                      : "请如实填写现场检查情况，带 * 的项目为必填项。"}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="form-back"
-                  onClick={requestFormCancel}
-                >
-                  返回清单
-                </button>
-              </header>
               <section className="form-section">
                 <h2>填报信息</h2>
                 <div className="form-fields">
@@ -4526,8 +4488,8 @@ function DualPreventionPage({
               </footer>
             </form>
               )}
-              </div>
-            {inspectionTab === "数据" ? (
+              </div> : null}
+            {inspectionView === "数据" ? (
               isInspectionTask ? (
                 <EmbeddedTaskFrame
                   view="view-publish"
@@ -4703,14 +4665,14 @@ function DualPreventionPage({
                               <td><span className="inspection-task-draft-status">草稿</span></td>
                               <td>{draft.initiatedAt}</td>
                               <td className="inspection-task-draft-actions">
-                                <button type="button" onClick={() => { setSelectedApprovalDraft(draft); setInspectionTab("页面"); }}>编辑</button>
+                                <button type="button" onClick={() => { setSelectedApprovalDraft(draft); setInspectionView("页面"); }}>编辑</button>
                                 <button
                                   type="button"
                                   className="publish"
                                   onClick={() => {
                                     setApprovalDrafts((current) => current.filter((item) => item.id !== draft.id));
                                     if (selectedApprovalDraft?.id === draft.id) setSelectedApprovalDraft(null);
-                                    setInspectionTab("数据");
+                                    setInspectionView("数据");
                                     onAction(`${draft.name}已发布，已进入数据列表`);
                                   }}
                                 >
@@ -4768,15 +4730,11 @@ function DualPreventionPage({
           </section>
         ) : (
           <>
-            <div className="prevention-breadcrumb">
-              <span>双重预防管理</span>
-              <ChevronRight24Regular />
-              <button onClick={() => setSelectedItem("隐患排查治理")}>
-                隐患排查治理
-              </button>
-              <ChevronRight24Regular />
-              <strong id="prevention-page-title">{selectedLabel}</strong>
-            </div>
+            <ApplicationBreadcrumb
+              ancestors={embedded ? breadcrumbAncestors : [breadcrumbAncestors[0], { label: breadcrumbAncestors[1], onClick: () => setSelectedItem("隐患排查治理") }]}
+              current={breadcrumbPageName ?? selectedLabel}
+              currentId="prevention-page-title"
+            />
             <div className="prevention-strip" />
             {["隐患排查任务发布", "岗位隐患排查清单", "隐患排查审批流程"].includes(
               selectedItem,
@@ -4794,17 +4752,22 @@ function DualPreventionPage({
                   ).map((form) => {
                     const { title, icon: Icon, tone } = form;
                     return (
-                    <button
-                      type="button"
-                      className="prevention-catalog-card"
-                      key={title}
-                      onClick={() => openForm(form, selectedItem)}
-                    >
-                      <span className={`prevention-form-icon ${tone}`}>
-                        <Icon />
-                      </span>
-                      <b>{title}</b>
-                    </button>
+                      <div className="prevention-catalog-entry" key={title}>
+                        <button
+                          type="button"
+                          className="prevention-catalog-card"
+                          onClick={() => openForm(form, selectedItem)}
+                        >
+                          <span className={`prevention-form-icon ${tone}`}>
+                            <Icon />
+                          </span>
+                          <b>{title}</b>
+                        </button>
+                        <div className="prevention-catalog-actions">
+                          <button type="button" aria-label={`查看${title}历史数据`} onClick={() => openFormDirect(form, selectedItem, null, "数据")}>历史数据</button>
+                          <button type="button" aria-label={`查看${title}草稿`} onClick={() => openFormDirect(form, selectedItem, null, "草稿箱")}>草稿箱</button>
+                        </div>
+                      </div>
                     );
                   })}
                 </div>
@@ -4981,14 +4944,13 @@ function DualPreventionPage({
 }
 
 function MockApplicationPage({ app, onReturn, onAction, onSwitchApplication }) {
-  const Icon = app.icon;
   const sampleRows = [
     `核对今日${app.name}记录`,
     `完成本周${app.description}复核`,
     `查看待处理异常提醒`,
   ];
   return (
-    <section className="mock-app-page" aria-labelledby="mock-app-title">
+    <section className="mock-app-page" aria-label={app.name}>
       <aside className="mock-app-sidebar" aria-label={`${app.name}功能导航`}>
         <AppSwitcher currentName={app.name} onSelect={onSwitchApplication} />
         <nav>
@@ -5024,15 +4986,6 @@ function MockApplicationPage({ app, onReturn, onAction, onSwitchApplication }) {
           <span>应用中心</span>
           <ChevronRight24Regular />
           <strong>{app.name}</strong>
-        </div>
-        <header className="mock-app-header">
-          <span className="mock-app-icon">
-            <Icon />
-          </span>
-          <div>
-            <h1 id="mock-app-title">{app.name}工作台</h1>
-            <p>示例业务页面，数据仅用于界面演示。</p>
-          </div>
           <button
             className="mock-primary-action"
             onClick={() => onAction(`新建${app.name}记录`)}
@@ -5040,7 +4993,7 @@ function MockApplicationPage({ app, onReturn, onAction, onSwitchApplication }) {
             <Add24Regular />
             新建记录
           </button>
-        </header>
+        </div>
         <section className="mock-metrics" aria-label={`${app.name}概览`}>
           <div>
             <span>待处理</span>
@@ -12623,8 +12576,10 @@ function App() {
                 onSwitchApplication={openApplication}
                 AppSwitcher={AppSwitcher}
                 Pagination={SystemPagination}
-                inspectionChecklist={<DualPreventionPage
+                inspectionChecklist={(breadcrumbAncestors, breadcrumbPageName) => <DualPreventionPage
                   embedded
+                  breadcrumbAncestors={breadcrumbAncestors}
+                  breadcrumbPageName={breadcrumbPageName}
                   approvalDrafts={preventionDrafts}
                   setApprovalDrafts={setPreventionDrafts}
                   onSubmitApproval={createPreventionApproval}
@@ -12633,8 +12588,10 @@ function App() {
                   onAction={showNotice}
                   onSwitchApplication={openApplication}
                 />}
-                inspectionApprovalFlow={<DualPreventionPage
+                inspectionApprovalFlow={(breadcrumbAncestors, breadcrumbPageName) => <DualPreventionPage
                   embedded
+                  breadcrumbAncestors={breadcrumbAncestors}
+                  breadcrumbPageName={breadcrumbPageName}
                   approvalFlows={mineHazardReportFlows}
                   initialFormTitle="平巷凿岩作业隐患排查审批流程"
                   approvalDrafts={preventionDrafts}
@@ -12645,8 +12602,10 @@ function App() {
                   onAction={showNotice}
                   onSwitchApplication={openApplication}
                 />}
-                inspectionTaskPublisher={<DualPreventionPage
+                inspectionTaskPublisher={(breadcrumbAncestors, breadcrumbPageName) => <DualPreventionPage
                   embedded
+                  breadcrumbAncestors={breadcrumbAncestors}
+                  breadcrumbPageName={breadcrumbPageName}
                   initialFormTitle="平巷凿岩作业隐患排查任务"
                   approvalDrafts={preventionDrafts}
                   setApprovalDrafts={setPreventionDrafts}

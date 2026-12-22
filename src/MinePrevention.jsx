@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import ApplicationBreadcrumb from "./ApplicationBreadcrumb";
 import MineRiskZones from "./MineRiskZones";
 import MineStandardVideos from "./MineStandardVideos";
 import { MINE_APP_NAME, mineMenu, minePages, pageSpec, createMineData, LEVELS, AREAS, PEOPLE, timestamp, dateOffset, levelFor } from "./mine-prevention-data";
@@ -118,6 +119,13 @@ export default function MinePrevention({ onAction, onSwitchApplication, AppSwitc
   const [note, setNote] = useState("");
   const [dirty, setDirty] = useState(false);
   const current = minePages.find(item => item.id === selected) || minePages[0];
+  const sectionName = mineMenu.find(item => item.id === `mine-${current.section}`).name;
+  const breadcrumbAncestors = [MINE_APP_NAME, sectionName, current.group];
+  const renderEmbeddedPage = {
+    "岗位隐患排查清单": inspectionChecklist,
+    "隐患上报": inspectionApprovalFlow,
+    "排查任务发布": inspectionTaskPublisher,
+  }[current.name];
   const spec = pageSpec(current);
   const rawRows = data[spec.collection] || [];
   const scoped = rawRows.filter(spec.filter || (() => true));
@@ -220,7 +228,9 @@ export default function MinePrevention({ onAction, onSwitchApplication, AppSwitc
         })}</div>}</div>;
       })}{!minePages.some(item => !menuSearch || `${mineMenu.find(s => s.id === `mine-${item.section}`).name}${item.group}${item.name}`.includes(menuSearch)) && <p className="mp-empty">未找到相关功能</p>}</nav>
     </aside>
-    <main className="mp-main">{current.name === "岗位隐患排查清单" ? inspectionChecklist : current.name === "隐患上报" ? inspectionApprovalFlow : current.name === "排查任务发布" ? inspectionTaskPublisher : <><header className="mp-page-heading"><div><h1>{current.name}</h1><span>东区矿业公司 · {current.group}</span></div><span className="mp-prototype">演示数据 · 本地保存</span></header>
+    <main className="mp-main" aria-label={current.name}>
+      {renderEmbeddedPage ? renderEmbeddedPage(breadcrumbAncestors, current.name) : <>
+      <ApplicationBreadcrumb ancestors={breadcrumbAncestors} current={current.name} />
       {spec.kind === "overview" && <>{summary}<div className="mp-overview-grid"><RiskMap risks={data.risks} onSelect={row => detail("risk", row)} /><section className="mp-panel mp-priority"><div className="mp-panel-head"><h3>重点处置</h3><button onClick={() => navigate("隐患总台账")}>查看台账</button></div>{openHazards.map(row => <button key={row.id} className="mp-priority-row" onClick={() => detail("hazard", row)}><span><Badge value={row.grade} />{isLate(row) && <em>已逾期</em>}</span><b>{row.name}</b><small>{row.area} · {row.owner} · {row.due}</small></button>)}{!openHazards.length && <p className="mp-empty">所有隐患已闭环</p>}</section></div><div className="mp-two-columns"><Distribution title="风险等级分布" rows={data.risks} field="level" options={LEVELS} onFilter={value => navigate("风险分级清单", value)} /><Distribution title="隐患治理进度" rows={data.hazards} field="status" options={["待认定", "待整改", "待验收", "退回整改", "已销号"]} onFilter={value => navigate("隐患总台账", value)} /></div></>}
       {spec.kind === "risk-zones" && <MineRiskZones risks={data.risks} colors={colors} Badge={Badge} onOpenRisk={row => detail("risk", row)} />}
       {spec.kind === "map" && <><RiskMap risks={data.risks} onSelect={row => detail("risk", row)} large /><section className="mp-panel"><h3>风险点位清单</h3><div className="mp-point-list">{data.risks.map(row => <button key={row.id} onClick={() => detail("risk", row)}><Badge value={row.level} /><span>{row.name}</span><small>{row.area} · {row.owner}</small></button>)}</div></section></>}

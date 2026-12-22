@@ -184,3 +184,16 @@ main { max-width: 1530px; margin: 0 auto; padding: 16px 26px 40px; }.section-tit
 /* Reuse the dual-prevention checklist inside the mine version without a second sidebar. */
 .prevention-page-embedded { min-width: 0; display: block; }
 .prevention-page-embedded .prevention-content { padding-top: 0; }
+
+.prevention-catalog-entry { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.prevention-catalog-entry:hover { border-color: #91c5ec; }
+.prevention-catalog-entry > .prevention-catalog-card { width: 100%; border: 0; }
+.prevention-catalog-entry > .prevention-catalog-card:hover { background: var(--surface-soft); box-shadow: none; transform: none; }
+.prevention-catalog-actions { padding: 4px 8px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; border-top: 1px solid var(--line); }
+.prevention-catalog-actions button { min-height: 28px; padding: 0 7px; border: 0; border-radius: 4px; background: transparent; color: var(--accent); font-size: 11px; }
+.prevention-catalog-actions button:hover { background: var(--accent-soft); }
+.inspection-page-panel > .prevention-task-publish-frame,
+.inspection-form-view > :is(.prevention-task-publish-frame, .inspection-data-view, .inspection-draft-view) { margin-top: 11px; border-top: 1px solid var(--line); border-radius: 10px; }
+.mock-app-breadcrumb > .mock-primary-action { margin-inline-start: auto; }
+.application-breadcrumb { flex-wrap: wrap; row-gap: 4px; }
+.mp-main > .application-breadcrumb { margin-bottom: 11px; }
