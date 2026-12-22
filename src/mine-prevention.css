@@ -93,9 +93,10 @@
 .mp-point-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 24px; }
 .mp-point-list button { border:0; border-bottom:1px solid #e8edf2; background:none; padding:14px 0; display:flex; align-items:center; gap:10px; text-align:left; font-size:13px; color:#354c60; }
 .mp-point-list small { margin-left:auto; font-size:11px; color:#7c8b99; }
-.mp-filters { padding:18px; display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end; border-bottom:1px solid #e4eaf0; }
-.mp-filters label { display:grid; gap:7px; font-size:12px; color:#637487; width:168px; }
-.mp-filters label:first-child { width:230px; }
+.mp-filters { padding:18px; display:flex; gap:12px; flex-wrap:wrap; align-items:center; border-bottom:1px solid #e4eaf0; }
+.mp-filters > label { max-width:100%; display:inline-flex; align-items:center; gap:7px; font-size:12px; color:#637487; white-space:nowrap; }
+.mp-filters > label > input { width:158px; }
+.mp-filters > label > select { width:108px; }
 .mp-table-toolbar { padding:14px 18px; display:flex; align-items:center; justify-content:space-between; }
 .mp-table-toolbar > span { font-size:12px; color:#7c8b99; }
 .mp-table-toolbar > div { display:flex; gap:8px; }

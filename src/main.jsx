@@ -3851,7 +3851,7 @@ function DualPreventionPage({
   const [activeForm, setActiveForm] = useState(initialOpenForm);
   const [selectedForm, setSelectedForm] = useState(initialFormTitle);
   const [submitted, setSubmitted] = useState(false);
-  const [inspectionView, setInspectionView] = useState("页面");
+  const [inspectionView, setInspectionView] = useState("数据");
   const [formSource, setFormSource] = useState(initialFormSource);
   const [approvalDraftRestore, setApprovalDraftRestore] = useState(null);
   const [selectedApprovalDraft, setSelectedApprovalDraft] = useState(null);
@@ -3871,16 +3871,18 @@ function DualPreventionPage({
   const pendingTaskNavigationRef = useRef(null);
   useEffect(() => {
     const handleTaskPublishBack = (event) => {
-      if (event.data?.type === "prevention-task-publish-back") {
-        setActiveForm(false);
-        setSubmitted(false);
-        setInspectionView("页面");
-        setHasUnsavedFormChanges(false);
-      }
+      if (event.source !== taskPublishFrameRef.current?.contentWindow) return;
+      if (event.data?.type === "prevention-task-publish-back") setCancelFormConfirm(true);
+      if (event.data?.type !== "prevention-task-published") return;
+      if (event.data.draftId) setApprovalDrafts((current) => current.filter((draft) => draft.id !== event.data.draftId));
+      setSelectedApprovalDraft(null);
+      setInspectionView("数据");
+      setHasUnsavedFormChanges(false);
+      onAction("任务已发布");
     };
     window.addEventListener("message", handleTaskPublishBack);
     return () => window.removeEventListener("message", handleTaskPublishBack);
-  }, []);
+  }, [onAction, setApprovalDrafts]);
   const selectedLabel = selectedItem;
   const allPreventionForms = [
     ...preventionForms,
@@ -3989,7 +3991,7 @@ function DualPreventionPage({
     const matchingDrafts = approvalDrafts.filter(
       (draft) =>
         draft.draft &&
-        draft.name === form.title &&
+        (draft.name === form.title || draft.templateName === form.title) &&
         draft.kind === getDraftKind(form),
     );
     if (matchingDrafts.length) {
@@ -4002,7 +4004,8 @@ function DualPreventionPage({
   const requestFormCancel = () => setCancelFormConfirm(true);
   const confirmFormCancel = () => {
     setCancelFormConfirm(false);
-    setActiveForm(false);
+    setInspectionView("数据");
+    setSelectedApprovalDraft(null);
     setSubmitted(false);
     setHasUnsavedFormChanges(false);
   };
@@ -4014,6 +4017,7 @@ function DualPreventionPage({
     const submittedAt = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")} ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}`;
     const record = {
       id: `inspection-submission-${Date.now()}`,
+      formTitle: activeFormRecord.title,
       reporter: values.get("reporter") || "张宇",
       initiator: values.get("reporter") || "张宇",
       initiatedAt: submittedAt,
@@ -4049,15 +4053,17 @@ function DualPreventionPage({
           ["隐患描述与整改建议", record.description || "未填写"],
         ],
       });
-      if (selectedApprovalDraft?.id) {
-        setApprovalDrafts((current) => current.filter((draft) => draft.id !== selectedApprovalDraft.id));
-        if (selectedApprovalDraft.processDraftId) onDeleteProcessDraft?.(selectedApprovalDraft.processDraftId);
-        setSelectedApprovalDraft(null);
-      }
     } else if (!isInspectionTask) {
       setInspectionRecords((current) => [record, ...current]);
     }
+    if (selectedApprovalDraft?.id) {
+      setApprovalDrafts((current) => current.filter((draft) => draft.id !== selectedApprovalDraft.id));
+      if (selectedApprovalDraft.processDraftId) onDeleteProcessDraft?.(selectedApprovalDraft.processDraftId);
+      setSelectedApprovalDraft(null);
+    }
     setSubmitted(true);
+    setInspectionView("数据");
+    setInspectionDataPage(1);
     setHasUnsavedFormChanges(false);
     onAction(
       isInspectionTask
@@ -4185,7 +4191,8 @@ function DualPreventionPage({
     finishPendingFormNavigation(pendingNavigation);
   };
   const filteredInspectionRecords = inspectionRecords.filter((record) =>
-    (!inspectionFilters.reporter || record.reporter.includes(inspectionFilters.reporter))
+    (!record.formTitle || record.formTitle === activeFormRecord.title)
+    && (!inspectionFilters.reporter || record.reporter.includes(inspectionFilters.reporter))
     && (!inspectionFilters.date || record.date === inspectionFilters.date)
     && (!inspectionFilters.shift || record.shift === inspectionFilters.shift)
     && (!isApprovalFlow || !inspectionFilters.flowStatus || record.flowStatus === inspectionFilters.flowStatus),
@@ -4218,6 +4225,7 @@ function DualPreventionPage({
     if (!file) return;
     const importedRecord = {
       id: `inspection-${Date.now()}`,
+      formTitle: activeFormRecord.title,
       reporter: "导入用户",
       date: "2026-07-30",
       shift: "早班",
@@ -4310,14 +4318,23 @@ function DualPreventionPage({
             className="inspection-form-view"
             aria-label={activeFormRecord.title}
           >
-            <ApplicationBreadcrumb
-              ancestors={[...breadcrumbAncestors, {
-                label: breadcrumbPageName ?? formSource,
-                onClick: () => requestPreventionPageChange(formSource),
-              }]}
-              current={inspectionView === "页面" ? "在线填报" : inspectionView === "数据" ? "历史数据" : "草稿箱"}
-              currentId="prevention-page-title"
-            />
+            <div className="inspection-breadcrumb-row">
+              <ApplicationBreadcrumb
+                ancestors={[...breadcrumbAncestors, {
+                  label: breadcrumbPageName ?? formSource,
+                  onClick: () => requestPreventionPageChange(formSource),
+                }]}
+                current={inspectionView === "页面" ? "在线填报" : inspectionView === "数据" ? "历史数据" : "草稿箱"}
+                currentId="prevention-page-title"
+              />
+              {inspectionView === "数据" ? (
+                <button type="button" className="form-primary" onClick={() => openForm(activeFormRecord, formSource)}>
+                  {isInspectionTask ? "发布任务" : "在线填报"}
+                </button>
+              ) : inspectionView === "草稿箱" ? (
+                <button type="button" className="form-secondary" onClick={() => setInspectionView("数据")}>返回数据</button>
+              ) : null}
+            </div>
             <>
               {inspectionView === "页面" ? <div className="inspection-page-panel">
               {isInspectionTask ? (
@@ -4330,6 +4347,7 @@ function DualPreventionPage({
                   className="prevention-task-publish-frame"
                   title={`${activeFormRecord.title}任务发布`}
                   hidePublishHeading
+                  hidePublishTabs
                 />
               ) : (
             <form
@@ -4477,7 +4495,11 @@ function DualPreventionPage({
                   <button
                     type="button"
                     className="form-draft"
-                    onClick={isApprovalFlow ? saveApprovalDraft : saveInspectionDraft}
+                    onClick={() => {
+                      if (isApprovalFlow) saveApprovalDraft();
+                      else saveInspectionDraft();
+                      setInspectionView("草稿箱");
+                    }}
                   >
                     存草稿
                   </button>
@@ -4621,7 +4643,7 @@ function DualPreventionPage({
                 />
               </section>
               )
-            ) : (
+            ) : inspectionView === "草稿箱" ? (
               <section className={`inspection-draft-view${isInspectionTask ? " inspection-task-draft-view" : ""}`} aria-label={`${activeFormRecord.title}草稿箱`}>
                 <header>
                   <div>
@@ -4633,20 +4655,26 @@ function DualPreventionPage({
                 {isInspectionTask ? (
                   <>
                     <div className="inspection-task-draft-filter">
-                      <input
-                        value={taskDraftFilters.keyword}
-                        maxLength={50}
-                        placeholder="搜索任务名称"
-                        onChange={(event) => setTaskDraftFilters((current) => ({ ...current, keyword: event.target.value }))}
-                      />
-                      <select
-                        value={taskDraftFilters.type}
-                        onChange={(event) => setTaskDraftFilters((current) => ({ ...current, type: event.target.value }))}
-                      >
-                        <option value="">类型</option>
-                        <option value="单次">单次</option>
-                        <option value="周期">周期</option>
-                      </select>
+                      <label>
+                        任务名称
+                        <input
+                          value={taskDraftFilters.keyword}
+                          maxLength={50}
+                          placeholder="搜索任务名称"
+                          onChange={(event) => setTaskDraftFilters((current) => ({ ...current, keyword: event.target.value }))}
+                        />
+                      </label>
+                      <label>
+                        类型
+                        <select
+                          value={taskDraftFilters.type}
+                          onChange={(event) => setTaskDraftFilters((current) => ({ ...current, type: event.target.value }))}
+                        >
+                          <option value="">全部</option>
+                          <option value="单次">单次</option>
+                          <option value="周期">周期</option>
+                        </select>
+                      </label>
                       <span>共 {visibleTaskDrafts.length} 条</span>
                       <button type="button" onClick={() => setTaskDraftFilters({ keyword: "", type: "" })}>重置</button>
                     </div>
@@ -4725,7 +4753,7 @@ function DualPreventionPage({
                   </div>
                 ) : <div className="inspection-draft-empty">暂无草稿，页面内暂存的填报数据会显示在这里。</div>}
               </section>
-            )}
+            ) : null}
             </>
           </section>
         ) : (
@@ -4756,7 +4784,7 @@ function DualPreventionPage({
                         <button
                           type="button"
                           className="prevention-catalog-card"
-                          onClick={() => openForm(form, selectedItem)}
+                          onClick={() => openFormDirect(form, selectedItem, null, "数据")}
                         >
                           <span className={`prevention-form-icon ${tone}`}>
                             <Icon />
@@ -4764,7 +4792,6 @@ function DualPreventionPage({
                           <b>{title}</b>
                         </button>
                         <div className="prevention-catalog-actions">
-                          <button type="button" aria-label={`查看${title}历史数据`} onClick={() => openFormDirect(form, selectedItem, null, "数据")}>历史数据</button>
                           <button type="button" aria-label={`查看${title}草稿`} onClick={() => openFormDirect(form, selectedItem, null, "草稿箱")}>草稿箱</button>
                         </div>
                       </div>
@@ -6341,6 +6368,10 @@ function EmbeddedTaskFrame({
     html, body { background: #f5f7fa !important; }
     ${hidePublishHeading ? "#view-publish > .section-title { display: none !important; }" : ""}
     ${hidePublishTabs ? "#pubPageTabs { display: none !important; }" : ""}
+    ${firstPublishedTaskOnly ? `
+      #pt-launch .fb-bar .app-task-filter-field { max-width: 100%; display: inline-flex; align-items: center; gap: 7px; color: var(--text-secondary); font-size: 12px; white-space: nowrap; }
+      #pt-launch .app-task-filter-field > :is(input, select) { min-width: 0; }
+    ` : ""}
     body.devdoc-open .app { padding-bottom: 0 !important; padding-right: ${showDescription ? `${descriptionWidth}px` : "0"} !important; }
     #devDocDrawer {
       display: ${showDescription ? "flex" : "none"} !important;
@@ -6407,6 +6438,16 @@ function EmbeddedTaskFrame({
               }, true);
             }
             if (request.interceptDraftSave) {
+              var publishButton = document.getElementById("btnPubSubmit");
+              if (publishButton) {
+                publishButton.addEventListener("click", function () {
+                  if (!document.querySelector('#view-publish.active #pubPageTabs .active[data-ptab="pt-launch"]')) return;
+                  window.parent.postMessage({
+                    type: "prevention-task-published",
+                    draftId: request.draftTask && request.draftTask.id,
+                  }, "*");
+                });
+              }
               var draftButton = document.getElementById("btnPubDraft");
               if (draftButton) {
                 draftButton.addEventListener("click", function (event) {
@@ -6452,6 +6493,23 @@ function EmbeddedTaskFrame({
           if (request.publishTab === "pt-launch" && typeof window.pubPageTab === "function") {
             window.pubPageTab("pt-launch");
             if (request.firstPublishedTaskOnly) {
+              var filters = document.querySelector('#pt-launch .fb-bar');
+              if (filters) {
+                [
+                  ['[data-k="q"]', '任务名称'],
+                  ['[data-col="1"]', '类型'],
+                  ['[data-col="3"]', '状态'],
+                ].forEach(function (entry) {
+                  var control = filters.querySelector(entry[0]);
+                  if (!control) return;
+                  var label = document.createElement('label');
+                  label.className = 'app-task-filter-field';
+                  label.textContent = entry[1];
+                  control.before(label);
+                  label.appendChild(control);
+                  if (control.tagName === 'SELECT') control.options[0].textContent = '全部';
+                });
+              }
               document.querySelectorAll("#launchBody tr").forEach(function (row, index) {
                 row.hidden = index !== 0;
               });
@@ -10265,6 +10323,8 @@ function PositionManagement({ onAction }) {
   );
 }
 
+const EMPTY_DICTIONARY_FILTERS = { code: "", name: "", type: "" };
+
 function DictionaryManagement({ onAction }) {
   const [dictionaries, setDictionaries] = useState([
     {
@@ -10336,6 +10396,8 @@ function DictionaryManagement({ onAction }) {
       })),
     },
   ]);
+  const [listFilterDraft, setListFilterDraft] = useState(EMPTY_DICTIONARY_FILTERS);
+  const [listFilters, setListFilters] = useState(EMPTY_DICTIONARY_FILTERS);
   const [dialog, setDialog] = useState(null);
   const [draft, setDraft] = useState({ code: "", name: "", type: "业务字典", remark: "" });
   const [dataRows, setDataRows] = useState([]);
@@ -10344,6 +10406,22 @@ function DictionaryManagement({ onAction }) {
   const [dataSearch, setDataSearch] = useState("");
   const [dataPage, setDataPage] = useState(1);
   const [dataPageSize, setDataPageSize] = useState(10);
+
+  const dictionaryCodeQuery = listFilters.code.trim().toLowerCase();
+  const dictionaryNameQuery = listFilters.name.trim().toLowerCase();
+  const visibleDictionaries = dictionaries.filter((dictionary) =>
+    dictionary.code.toLowerCase().includes(dictionaryCodeQuery)
+    && dictionary.name.toLowerCase().includes(dictionaryNameQuery)
+    && (!listFilters.type || (dictionary.type ?? "业务字典") === listFilters.type),
+  );
+  const updateListFilter = (key, value) => {
+    setListFilterDraft((current) => ({ ...current, [key]: value }));
+  };
+  const resetListFilters = (event) => {
+    event.preventDefault();
+    setListFilterDraft(EMPTY_DICTIONARY_FILTERS);
+    setListFilters(EMPTY_DICTIONARY_FILTERS);
+  };
 
   const normalizedDataSearch = dataSearch.trim().toLowerCase();
   const filteredDataRows = dataRows.filter((item) =>
@@ -10578,43 +10656,74 @@ function DictionaryManagement({ onAction }) {
         </button>
       </header>
       <section className="dictionary-panel" aria-label="字典列表">
-        <div className="dictionary-table-head">
-          <span>编码</span>
-          <span>字典名称</span>
-          <span>类型</span>
-          <span>被引用次数</span>
-          <span>更新人</span>
-          <span>更新时间</span>
-          <span>操作</span>
-        </div>
-        {dictionaries.map((dictionary) => (
-          <div className="dictionary-table-row" key={dictionary.id}>
-            <code>{dictionary.code}</code>
-            <strong>{dictionary.name}</strong>
-            <span>{dictionary.type ?? "业务字典"}</span>
-            <span>{dictionary.references}</span>
-            <span>{dictionary.updater}</span>
-            <time>{dictionary.updatedAt}</time>
-            <span className="dictionary-actions">
-              <button
-                type="button"
-                aria-label={`编辑${dictionary.name}`}
-                title="编辑"
-                onClick={() => openEditor(dictionary)}
-              >
-                <Edit24Regular />
-              </button>
-              <button
-                type="button"
-                aria-label={`删除${dictionary.name}`}
-                title="删除"
-                onClick={() => setDialog({ type: "delete", dictionary })}
-              >
-                <Delete24Regular />
-              </button>
-            </span>
+        <form className="dictionary-list-filters" aria-label="字典查询" onSubmit={(event) => {
+          event.preventDefault();
+          setListFilters(listFilterDraft);
+        }} onReset={resetListFilters}>
+          <label>
+            字典编码
+            <input type="search" value={listFilterDraft.code} maxLength={50} placeholder="请输入字典编码" onChange={(event) => updateListFilter("code", event.target.value)} />
+          </label>
+          <label>
+            字典名称
+            <input type="search" value={listFilterDraft.name} maxLength={50} placeholder="请输入字典名称" onChange={(event) => updateListFilter("name", event.target.value)} />
+          </label>
+          <label>
+            字典类型
+            <select value={listFilterDraft.type} onChange={(event) => updateListFilter("type", event.target.value)}>
+              <option value="">全部</option>
+              <option>系统字典</option>
+              <option>业务字典</option>
+            </select>
+          </label>
+          <div className="dictionary-list-filter-actions">
+            <button type="submit" className="management-dialog-primary">查询</button>
+            <button type="reset" className="management-dialog-cancel">重置</button>
           </div>
-        ))}
+          <span className="dictionary-list-count" role="status">共 {visibleDictionaries.length} 条</span>
+        </form>
+        <div className="dictionary-table-scroll">
+          <div className="dictionary-table-head">
+            <span>编码</span>
+            <span>字典名称</span>
+            <span>类型</span>
+            <span>被引用次数</span>
+            <span>更新人</span>
+            <span>更新时间</span>
+            <span>操作</span>
+          </div>
+          {visibleDictionaries.map((dictionary) => (
+            <div className="dictionary-table-row" key={dictionary.id}>
+              <code>{dictionary.code}</code>
+              <strong>{dictionary.name}</strong>
+              <span>{dictionary.type ?? "业务字典"}</span>
+              <span>{dictionary.references}</span>
+              <span>{dictionary.updater}</span>
+              <time>{dictionary.updatedAt}</time>
+              <span className="dictionary-actions">
+                <button
+                  type="button"
+                  aria-label={`编辑${dictionary.name}`}
+                  title="编辑"
+                  onClick={() => openEditor(dictionary)}
+                >
+                  <Edit24Regular />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`删除${dictionary.name}`}
+                  title="删除"
+                  onClick={() => setDialog({ type: "delete", dictionary })}
+                >
+                  <Delete24Regular />
+                </button>
+              </span>
+            </div>
+          ))}
+        </div>
+        {visibleDictionaries.length === 0 ? (
+          <p className="dictionary-list-empty">{dictionaries.length ? "未找到符合条件的字典" : "暂无字典"}</p>
+        ) : null}
       </section>
       {dialog?.type === "editor" ? (
         <div className="management-dialog-layer" onMouseDown={() => setDialog(null)} role="presentation">

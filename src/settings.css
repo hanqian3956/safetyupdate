@@ -167,6 +167,18 @@
 .dictionary-toolbar > button { min-height: 31px; padding: 0 10px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--accent); border-radius: 5px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 650; }
 .dictionary-toolbar > button svg { width: 14px; }
 .dictionary-panel { overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.dictionary-list-filters { padding: 12px 16px; display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; border-bottom: 1px solid var(--line); }
+.dictionary-list-filters label { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.dictionary-list-filters input, .dictionary-list-filters select { min-width: 0; height: 32px; padding: 0 8px; border: 1px solid #d4dee7; border-radius: 5px; background: var(--surface); color: var(--text); font: inherit; font-weight: 400; }
+.dictionary-list-filters input { width: 150px; }
+.dictionary-list-filters select { width: 105px; }
+.dictionary-list-filters :is(input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dictionary-list-filter-actions { display: flex; align-items: center; gap: 8px; }
+.dictionary-list-filter-actions button { min-height: 32px; padding: 0 12px; border-radius: 5px; font-size: 11px; font-weight: 650; }
+.dictionary-list-count { margin-inline-start: auto; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.dictionary-list-empty { margin: 0; padding: 32px 16px; color: var(--muted); text-align: center; font-size: 12px; }
+.dictionary-table-scroll { overflow-x: auto; }
+.dictionary-table-scroll > :is(.dictionary-table-head, .dictionary-table-row) { min-width: 800px; }
 .dictionary-table-head, .dictionary-table-row { display: grid; grid-template-columns: minmax(118px, 1fr) minmax(128px, 1.1fr) minmax(76px, .65fr) minmax(80px, .65fr) minmax(76px, .62fr) minmax(126px, .95fr) 90px; align-items: center; column-gap: 12px; }
 .dictionary-table-head { min-height: 42px; padding: 0 16px; background: #f7fafc; color: var(--muted); font-size: 10px; }
 .dictionary-table-row { min-height: 57px; padding: 0 16px; border-top: 1px solid var(--line); color: #526476; font-size: 11px; }

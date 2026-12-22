@@ -1253,6 +1253,9 @@
       fields:form.fields.map(field=>({...CONTROL_DEFS[field.type].defaults(),...field,id:nid(),span:12})),refs:[]
     }));
     worksheetScope.registerWorksheets(SAMPLE_FORMS.concat(extra));
+    refreshScopedWorksheets();
+  }
+  function refreshScopedWorksheets(){
     const scoped=worksheetScope.worksheets(configuredWorksheetApp);
     SAMPLE_FORMS.splice(0,SAMPLE_FORMS.length,...scoped);
     SAMPLE_FORMS.forEach(form=>ensureViews(form));
@@ -1438,7 +1441,7 @@
       const actions = `
         <button class="text-[#165DFF] hover:text-blue-700 text-sm font-medium btn-click" onclick="event.stopPropagation();openForm('${f.id}')"><i class="fas fa-edit mr-1"></i>编辑</button>
         <button class="text-[#165DFF] hover:text-blue-700 text-sm font-medium btn-click ml-3" onclick="event.stopPropagation();openFormData('${f.id}')"><i class="fas fa-table mr-1"></i>数据</button>
-        ${worksheetScope ? `<button class="text-[#165DFF] hover:text-blue-700 text-sm btn-click ml-3" onclick="event.stopPropagation();openWorksheetCopy('${f.id}')">复制到其他应用</button>` : ''}
+        ${worksheetScope ? `<button type="button" class="text-[#165DFF] hover:text-blue-700 text-sm btn-click ml-3" onclick="event.stopPropagation();openWorksheetCopy('${f.id}')">复制</button>` : ''}
         ${f.status==='已发布'
           ? `<button class="text-gray-500 hover:text-gray-700 text-sm font-medium btn-click ml-3" onclick="event.stopPropagation();listUnpublish('${f.id}')"><i class="fas fa-eye-slash mr-1"></i>下架</button>`
           : `<button class="text-green-600 hover:text-green-700 text-sm font-medium btn-click ml-3" onclick="event.stopPropagation();listPublish('${f.id}')"><i class="fas fa-rocket mr-1"></i>发布</button>`}
@@ -1458,15 +1461,17 @@
   function openWorksheetCopy(id){
     const source=SAMPLE_FORMS.find(form=>form.id===id);
     if(!worksheetScope || !source) return;
-    const targets=worksheetScope.apps().filter(app=>app.id!==configuredWorksheetApp);
+    const availableApps=worksheetScope.apps();
+    const currentApp=availableApps.find(app=>app.id===configuredWorksheetApp);
+    const targets=[currentApp,...availableApps.filter(app=>app.id!==configuredWorksheetApp)].filter(Boolean);
     const dialog=document.createElement('dialog');
     dialog.className='alert-space-dialog';
     dialog.setAttribute('aria-labelledby','worksheet-copy-title');
-    dialog.innerHTML=`<h2 id="worksheet-copy-title" class="alert-space-dialog-header">复制到其他应用</h2>
+    dialog.innerHTML=`<h2 id="worksheet-copy-title" class="alert-space-dialog-header">复制工作表</h2>
       <div class="alert-space-dialog-tree grid gap-3">
-        <label>目标应用<select class="cfg2-in" name="application"><option value="">请选择目标应用</option>${targets.map(app=>`<option value="${cfg2Esc(app.id)}">${cfg2Esc(app.name)}</option>`).join('')}</select></label>
+        <label>目标应用<select class="cfg2-in" name="application" required>${targets.map(app=>`<option value="${cfg2Esc(app.id)}"${app.id===configuredWorksheetApp?' selected':''}>${cfg2Esc(app.name)}${app.id===configuredWorksheetApp?'（当前应用）':''}</option>`).join('')}</select></label>
         <label>工作表名称<input name="name" class="cfg2-in" maxlength="20" value="${cfg2Esc(source.name.slice(0,18)+'副本')}"></label>
-        <p class="text-gray-500">在目标应用中创建独立草稿，不复制数据、版本历史和原应用关联。</p>
+        <p class="text-gray-500">不复制数据、版本历史或菜单挂载</p>
         <p role="alert" class="text-red-600"></p>
       </div>
       <footer class="alert-space-dialog-footer"><button type="button" class="cfg2-btn" data-cancel>取消</button><button type="button" class="cfg2-btn alert-space-confirm" data-copy>确认复制</button></footer>`;
@@ -1476,8 +1481,13 @@
       try{
         if(!target) throw new Error('请选择目标应用。');
         const draft=worksheetScope.copyWorksheet(configuredWorksheetApp,id,target,dialog.querySelector('[name=name]').value);
+        const copiedInCurrentApp=target===configuredWorksheetApp;
+        if(copiedInCurrentApp){
+          refreshScopedWorksheets();
+          renderFormTable();
+        }
         dialog.close();
-        alert('已复制「'+draft.name+'」，切换到目标应用即可编辑。');
+        alert('已复制「'+draft.name+'」，'+(copiedInCurrentApp?'可在当前列表中编辑。':'切换到目标应用即可编辑。'));
       }catch(error){ dialog.querySelector('[role=alert]').textContent=error.message; }
     };
     dialog.addEventListener('close',()=>dialog.remove(),{once:true});

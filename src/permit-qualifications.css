@@ -1,6 +1,5 @@
 .wp-qualification-panel { margin-top:11px; }
 .wp-qualification-panel .wp-cert-filters {
-  align-items:end;
   flex-wrap:wrap;
   margin:0;
   padding:14px 16px 10px;
@@ -8,9 +7,8 @@
   border-radius:0;
   background:#fff;
 }
-.wp-cert-filters label { display:grid; gap:5px; color:#465c70; font-size:12px; }
-.wp-cert-filters input { width:244px; }
-.wp-cert-filters select { width:145px; }
+.wp-cert-filters > label > input { width:218px; }
+.wp-cert-filters > label > select { width:118px; }
 .wp-cert-filters .wp-button { min-height:34px; margin:0; }
 .wp-cert-caption { padding:0 16px 12px; color:#657687; font-size:12px; }
 .wp-table.wp-cert-table { min-width:820px; text-align:left; }

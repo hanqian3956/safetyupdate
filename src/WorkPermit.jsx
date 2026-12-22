@@ -14,7 +14,6 @@ import "./work-permit.css";
 const STORAGE_KEY = "work-permit-management-v1";
 const CURRENT_USER = "张宇";
 const applicationPages = [
-  { id: "wp-create", name: "发起申请" },
   { id: "wp-mine", name: "申请记录" },
   { id: "wp-drafts", name: "草稿箱" },
 ];
@@ -82,6 +81,7 @@ function WorkPermit({ onAction, onSwitchApplication, AppSwitcher, Pagination, on
     setKeyword(""); setFilterStatus("全部"); setPage(1);
   };
   const toggleGroup = (id) => setExpanded((items) => items.includes(id) ? items.filter((item) => item !== id) : [id]);
+  const openNewPermit = () => setDialog({ kind: "create" });
   const openPermit = (permit, mode = "view") => setDialog({ kind: "detail", permit, mode });
   const startPermit = (permit) => setDialog({ kind: "start", permit, checks: { people: false, disclosure: false, measure: false, test: permit.type !== "space" } });
   const acceptPermit = (permit) => setDialog({ kind: "accept", permit, result: "验收合格", note: "" });
@@ -98,14 +98,26 @@ function WorkPermit({ onAction, onSwitchApplication, AppSwitcher, Pagination, on
     };
     setPermits((items) => [next, ...items]);
     if (submit) onSubmitApproval?.(next);
-    setDialog(null); setActive(submit ? "wp-mine" : "wp-drafts"); onAction?.(submit ? "作业票已提交审批，并已推送审批提醒" : "已存入草稿箱");
+    setDialog(null); selectPage(submit ? "wp-mine" : "wp-drafts"); onAction?.(submit ? "作业票已提交审批，并已推送审批提醒" : "已存入草稿箱");
+  };
+
+  const savePermitDraft = (draft, submit) => {
+    const previous = dialog.permit;
+    const updatedPermit = { ...previous, ...draft, status: submit ? "审批中" : "草稿", applyAt: submit ? nowText() : previous.applyAt };
+    updatePermit(previous.id, updatedPermit, { at: nowText(), actor: CURRENT_USER, action: submit ? "提交审批" : "保存草稿" });
+    if (submit) {
+      onSubmitApproval?.(updatedPermit);
+      selectPage("wp-mine");
+    }
+    setDialog(null);
+    onAction?.(submit ? "作业票已提交审批，并已推送审批提醒" : "草稿已保存");
   };
 
   const filteredBy = (predicate) => currentPermits.filter(predicate);
   const renderContent = () => {
-    if (active === "wp-safety-overview") return <Overview permits={permits} onNavigate={selectPage} onOpen={openPermit} />;
+    if (active === "wp-safety-overview") return <Overview permits={permits} onNavigate={selectPage} onOpen={openPermit} onCreate={openNewPermit} />;
     if (active === "wp-distribution") return <Distribution permits={permits} onOpen={openPermit} />;
-    if (applicationPage) return <ApplicationWorkspace activePage={active} pageName={pageName} permits={permits} onSave={addPermit} onOpen={openPermit} onEdit={(permit) => setDialog({ kind: "edit", permit })} onWithdraw={(permit) => { updatePermit(permit.id, { status: "已撤回" }, { at: nowText(), actor: CURRENT_USER, action: "撤回申请" }); onAction?.("作业票已撤回"); }} />;
+    if (applicationPage) return <ApplicationWorkspace activePage={active} pageName={pageName} permits={permits} onCreate={openNewPermit} onOpen={openPermit} onEdit={(permit) => setDialog({ kind: "edit", permit })} onWithdraw={(permit) => { updatePermit(permit.id, { status: "已撤回" }, { at: nowText(), actor: CURRENT_USER, action: "撤回申请" }); onAction?.("作业票已撤回"); }} />;
     if (active === "wp-pending") return <TicketList title="待我审批" kicker="审批中心" permits={filteredBy((item) => item.approver === CURRENT_USER && item.status === "审批中")} onOpen={openPermit} actionLabel="审批" onAction={(permit) => setDialog({ kind: "review", permit, opinion: "" })} />;
     if (active === "wp-approved") return <TicketList title="已审批" kicker="审批中心" permits={filteredBy((item) => item.approver === CURRENT_USER && ["待开工", "作业中", "待验收", "已关闭", "已暂停"].includes(item.status))} onOpen={openPermit} />;
     if (active === "wp-cc") return <TicketList title="抄送我的" kicker="审批中心" permits={filteredBy((item) => item.cc?.includes(CURRENT_USER))} onOpen={openPermit} />;
@@ -130,16 +142,21 @@ function WorkPermit({ onAction, onSwitchApplication, AppSwitcher, Pagination, on
       <nav className="wp-nav">{workspaceMenu.map((group) => {
         const direct = group.children.length === 1;
         const groupActive = group.children.some((item) => item.id === active);
-        return <div className="wp-nav-group" key={group.id}><button className={`wp-nav-parent ${expanded.includes(group.id) ? "is-open" : ""} ${groupActive ? "is-active" : ""}`} onClick={() => direct ? selectPage(group.children[0].id) : toggleGroup(group.id)}><span>{group.name}</span>{!direct && <i>⌄</i>}</button>{!direct && expanded.includes(group.id) && <div className="wp-nav-children">{group.children.map((item) => <button className={active === item.id ? "is-active" : ""} key={item.id} onClick={() => selectPage(item.id)}>{item.name}</button>)}</div>}</div>;
+        const groupOpen = expanded.includes(group.id);
+        return <div className="wp-nav-group" key={group.id}><button className={`wp-nav-parent ${groupOpen ? "is-open" : ""} ${groupActive ? "is-active" : ""}`} onClick={() => {
+          if (direct || (group.id === "wp-apply" && !groupOpen)) selectPage(group.children[0].id);
+          else toggleGroup(group.id);
+        }}><span>{group.name}</span>{!direct && <i>⌄</i>}</button>{!direct && groupOpen && <div className="wp-nav-children">{group.children.map((item) => <button className={active === item.id ? "is-active" : ""} key={item.id} onClick={() => selectPage(item.id)}>{item.name}</button>)}</div>}</div>;
       })}</nav>
     </aside>
     <main className="wp-main">
       <header className="wp-topbar"><div><span>{WORK_PERMIT_APP_NAME}</span><i>/</i><strong>{pageName}</strong></div></header>
-      {!["wp-safety-overview", "wp-distribution", "wp-create", "wp-mine", "wp-drafts", "wp-statistics", "wp-duty", "wp-abnormal", "wp-qualification"].includes(active) && <FilterBar keyword={keyword} setKeyword={setKeyword} filterStatus={filterStatus} setFilterStatus={setFilterStatus} />}
+      {!["wp-safety-overview", "wp-distribution", "wp-mine", "wp-drafts", "wp-statistics", "wp-duty", "wp-abnormal", "wp-qualification"].includes(active) && <FilterBar keyword={keyword} setKeyword={setKeyword} filterStatus={filterStatus} setFilterStatus={setFilterStatus} />}
       <div className="wp-content">{renderContent()}</div>
     </main>
     {dialog?.kind === "detail" && <PermitDetail permit={dialog.permit} onClose={() => setDialog(null)} />}
-    {dialog?.kind === "edit" && <CreatePermit initial={dialog.permit} onSave={(draft, submit) => { const updatedPermit = { ...dialog.permit, ...draft, hazards: Array.isArray(draft.hazards) ? draft.hazards : String(draft.hazards).split("、").filter(Boolean), measures: Array.isArray(draft.measures) ? draft.measures : String(draft.measures).split("、").filter(Boolean), status: submit ? "审批中" : "草稿", applyAt: submit ? nowText() : dialog.permit.applyAt }; updatePermit(dialog.permit.id, updatedPermit, { at: nowText(), actor: CURRENT_USER, action: submit ? "提交审批" : "保存草稿" }); if (submit) onSubmitApproval?.(updatedPermit); setDialog(null); if (submit) setActive("wp-mine"); onAction?.(submit ? "作业票已提交审批，并已推送审批提醒" : "草稿已保存"); }} dialog onClose={() => setDialog(null)} />}
+    {dialog?.kind === "create" && <CreatePermit onSave={addPermit} onClose={() => setDialog(null)} />}
+    {dialog?.kind === "edit" && <CreatePermit initial={dialog.permit} onSave={savePermitDraft} onClose={() => setDialog(null)} />}
     {dialog?.kind === "review" && <ReviewDialog permit={dialog.permit} onClose={() => setDialog(null)} onConfirm={(approved, opinion) => { updatePermit(dialog.permit.id, { status: approved ? "待开工" : "已驳回", rejectionReason: approved ? "" : opinion }, { at: nowText(), actor: CURRENT_USER, action: approved ? "审批通过" : "驳回申请", note: opinion }); setDialog(null); onAction?.(approved ? "已同意该作业申请" : "已驳回该作业申请"); }} />}
     {dialog?.kind === "start" && <StartDialog state={dialog} setState={setDialog} onClose={() => setDialog(null)} onConfirm={() => { updatePermit(dialog.permit.id, { status: "作业中", actualStart: nowText() }, { at: nowText(), actor: CURRENT_USER, action: "确认开工", note: "现场条件核查合格" }); setDialog(null); onAction?.("开工确认完成，作业已进入执行中"); }} />}
     {dialog?.kind === "accept" && <AcceptDialog state={dialog} setState={setDialog} onClose={() => setDialog(null)} onConfirm={(passed, note) => { updatePermit(dialog.permit.id, { status: passed ? "已关闭" : "作业中", actualEnd: passed ? nowText() : undefined }, { at: nowText(), actor: CURRENT_USER, action: passed ? "验收关闭" : "验收退回", note }); setDialog(null); onAction?.(passed ? "作业票已验收关闭" : "已退回现场处理"); }} />}
@@ -149,10 +166,14 @@ function WorkPermit({ onAction, onSwitchApplication, AppSwitcher, Pagination, on
 }
 
 function FilterBar({ keyword, setKeyword, filterStatus, setFilterStatus }) {
-  return <div className="wp-filter"><input value={keyword} maxLength={50} onChange={(event) => setKeyword(event.target.value)} placeholder="搜索编号、作业名称、区域或负责人" /><select value={filterStatus} onChange={(event) => setFilterStatus(event.target.value)}><option>全部</option>{Object.keys(statusMeta).map((item) => <option key={item}>{item}</option>)}</select><button className="wp-button wp-button-ghost" onClick={() => { setKeyword(""); setFilterStatus("全部"); }}>重置</button></div>;
+  return <div className="wp-filter">
+    <label>关键词<input value={keyword} maxLength={50} onChange={(event) => setKeyword(event.target.value)} placeholder="搜索编号、作业名称、区域或负责人" /></label>
+    <label>状态<select value={filterStatus} onChange={(event) => setFilterStatus(event.target.value)}><option>全部</option>{Object.keys(statusMeta).map((item) => <option key={item}>{item}</option>)}</select></label>
+    <button type="button" className="wp-button wp-button-ghost" onClick={() => { setKeyword(""); setFilterStatus("全部"); }}>重置</button>
+  </div>;
 }
 
-function Overview({ permits, onNavigate, onOpen }) {
+function Overview({ permits, onNavigate, onOpen, onCreate }) {
   const stats = [
     ["待开工", permits.filter((item) => item.status === "待开工").length, "ready", "开工前须完成现场条件核查", "wp-start"],
     ["作业中", permits.filter((item) => item.status === "作业中").length, "working", "监护、巡检与异常处置正在进行", "wp-work"],
@@ -163,7 +184,7 @@ function Overview({ permits, onNavigate, onOpen }) {
   return <>
     <section className="wp-hero"><div><span>当日作业许可</span><h2>现场作业许可情况</h2><p>覆盖申请、审批、开工确认、作业监护和完工验收，当前共有 {today.length} 项作业需要跟进。</p></div><div className="wp-hero-stamp"><b>{permits.filter((item) => item.status === "作业中").length}</b><span>项正在作业</span></div></section>
     <div className="wp-kpis">{stats.map(([label, value, tone, hint, target]) => <button key={label} className={`wp-kpi wp-kpi-${tone}`} onClick={() => onNavigate(target)}><span>{label}</span><strong>{value}</strong><small>{hint}</small><i>查看</i></button>)}</div>
-    <div className="wp-two-col"><section className="wp-panel"><SectionTitle title="今日重点作业" action={<button className="wp-text-button" onClick={() => onNavigate("wp-create")}>发起作业票</button>} /><div className="wp-activity-list">{today.map((permit) => { const type = getType(permit.type); return <button key={permit.id} className="wp-activity" onClick={() => onOpen(permit)}><span className="wp-type-badge" style={{ backgroundColor: type.color }}>{type.mark}</span><span><strong>{permit.title}</strong><small>{permit.area} · {permit.start} - {permit.end.slice(11)}</small></span><Status value={permit.status} /></button>; })}</div></section>
+    <div className="wp-two-col"><section className="wp-panel"><SectionTitle title="今日重点作业" action={<button className="wp-text-button" onClick={onCreate}>发起作业票</button>} /><div className="wp-activity-list">{today.map((permit) => { const type = getType(permit.type); return <button key={permit.id} className="wp-activity" onClick={() => onOpen(permit)}><span className="wp-type-badge" style={{ backgroundColor: type.color }}>{type.mark}</span><span><strong>{permit.title}</strong><small>{permit.area} · {permit.start} - {permit.end.slice(11)}</small></span><Status value={permit.status} /></button>; })}</div></section>
       <section className="wp-panel wp-risk-panel"><SectionTitle title="作业许可关注事项" /><div className="wp-control-grid"><div><b>开工前</b><span>核查条件</span><small>人员、措施和作业环境确认</small></div><div><b>作业中</b><span>现场监护</span><small>记录巡检，及时处置异常</small></div><div><b>完工后</b><span>验收关闭</span><small>确认现场恢复并归档</small></div></div><div className="wp-alert-line"><i />爆破作业已暂停，等待现场复测后恢复</div></section></div>
   </>;
 }
@@ -174,21 +195,18 @@ function Distribution({ permits, onOpen }) {
     <section className="wp-panel"><SectionTitle kicker="TIME LINE" title="今日许可时间轴" /><div className="wp-time-rail">{active.map((permit, index) => <button key={permit.id} onClick={() => onOpen(permit)} style={{ "--rail-left": `${7 + index * 16}%`, "--rail-width": `${16 + (index % 2) * 6}%` }}><span>{permit.start.slice(11)} - {permit.end.slice(11)}</span><b>{permit.title}</b><Status value={permit.status} /></button>)}</div><div className="wp-hours"><span>08:00</span><span>10:00</span><span>12:00</span><span>14:00</span><span>16:00</span><span>18:00</span></div></section></div>;
 }
 
-function CreatePermit({ onSave, initial, dialog, onClose, embedded = false }) {
+function CreatePermit({ onSave, initial, onClose }) {
   const [draft, setDraft] = useState(() => ({ type: initial?.type || "hot", title: initial?.title || "", area: initial?.area || "", location: initial?.location || "", start: initial?.start || "2026-11-13 08:00", end: initial?.end || "2026-11-13 16:00", lead: initial?.lead || "", guardian: initial?.guardian || "", hazards: initial?.hazards || [], measures: initial?.measures || [] }));
   const content = <div className="wp-create"><div className="wp-form-grid"><label><span>作业票类型 <i>*</i></span><select value={draft.type} onChange={(event) => setDraft((item) => ({ ...item, type: event.target.value }))}>{permitTypes.map((type) => <option key={type.id} value={type.id}>{type.name}</option>)}</select></label><label><span>作业名称 <i>*</i></span><input maxLength={40} value={draft.title} onChange={(event) => setDraft((item) => ({ ...item, title: event.target.value }))} placeholder="例如：主井绞车房检修动火作业" /></label><label><span>作业区域 <i>*</i></span><select value={draft.area} onChange={(event) => setDraft((item) => ({ ...item, area: event.target.value }))}><option value="">请选择作业区域</option>{workAreas.map((area) => <option key={area}>{area}</option>)}</select></label><label><span>具体位置 <i>*</i></span><input maxLength={30} value={draft.location} onChange={(event) => setDraft((item) => ({ ...item, location: event.target.value }))} placeholder="请输入作业位置" /></label><label><span>计划开始时间 <i>*</i></span><input value={draft.start} onChange={(event) => setDraft((item) => ({ ...item, start: event.target.value }))} /></label><label><span>计划结束时间 <i>*</i></span><input value={draft.end} onChange={(event) => setDraft((item) => ({ ...item, end: event.target.value }))} /></label><label><span>作业负责人 <i>*</i></span><input maxLength={10} value={draft.lead} onChange={(event) => setDraft((item) => ({ ...item, lead: event.target.value }))} placeholder="请输入负责人" /></label><label><span>现场监护人 <i>*</i></span><input maxLength={10} value={draft.guardian} onChange={(event) => setDraft((item) => ({ ...item, guardian: event.target.value }))} placeholder="请输入监护人" /></label><label className="wp-span-2"><span>风险辨识</span><textarea maxLength={150} value={Array.isArray(draft.hazards) ? draft.hazards.join("、") : draft.hazards} onChange={(event) => setDraft((item) => ({ ...item, hazards: event.target.value }))} placeholder="填写主要危险有害因素，多个内容用顿号分隔" /></label><label className="wp-span-2"><span>安全措施</span><textarea maxLength={150} value={Array.isArray(draft.measures) ? draft.measures.join("、") : draft.measures} onChange={(event) => setDraft((item) => ({ ...item, measures: event.target.value }))} placeholder="填写作业前应落实的安全措施" /></label></div><div className="wp-create-footer"><span>提交后将进入审批环节，开工前仍需现场核查。</span><div><button className="wp-button wp-button-ghost" onClick={() => onSave({ ...draft, hazards: String(draft.hazards).split("、").filter(Boolean), measures: String(draft.measures).split("、").filter(Boolean) }, false)}>存草稿</button><button className="wp-button" onClick={() => onSave({ ...draft, hazards: String(draft.hazards).split("、").filter(Boolean), measures: String(draft.measures).split("、").filter(Boolean) }, true)}>提交审批</button></div></div></div>;
-  if (dialog) return <Dialog title="编辑作业票" wide onClose={onClose}>{content}</Dialog>;
-  if (embedded) return content;
-  return <section className="wp-panel wp-create-panel"><SectionTitle title="发起作业票" />{content}</section>;
+  return <Dialog title={initial ? "编辑作业票" : "发起作业票"} wide onClose={onClose}>{content}</Dialog>;
 }
 
-function ApplicationWorkspace({ activePage, pageName, permits, onSave, onOpen, onEdit, onWithdraw }) {
+function ApplicationWorkspace({ activePage, pageName, permits, onCreate, onOpen, onEdit, onWithdraw }) {
   const submitted = permits.filter((item) => item.requester === CURRENT_USER && item.status !== "草稿");
   const drafts = permits.filter((item) => item.requester === CURRENT_USER && item.status === "草稿");
   return <section className="wp-panel wp-application-workspace" aria-label={pageName}>
     <div className="wp-application-body">
-      {activePage === "wp-create" && <CreatePermit onSave={onSave} embedded />}
-      {activePage === "wp-mine" && <div className="wp-application-list"><p className="wp-application-count">共 {submitted.length} 项</p><PermitTable permits={submitted} actions={[{ label: "查看", onClick: onOpen }, { label: "撤回", tone: "danger", onClick: onWithdraw, disabled: (permit) => permit.status !== "审批中" }]} /></div>}
+      {activePage === "wp-mine" && <div className="wp-application-list"><div className="wp-application-actions"><button type="button" className="wp-button" onClick={onCreate}>发起作业票</button><p className="wp-application-count">共 {submitted.length} 项</p></div><PermitTable permits={submitted} actions={[{ label: "查看", onClick: onOpen }, { label: "撤回", tone: "danger", onClick: onWithdraw, disabled: (permit) => permit.status !== "审批中" }]} /></div>}
       {activePage === "wp-drafts" && <div className="wp-application-list"><p className="wp-application-count">共 {drafts.length} 项</p><PermitTable permits={drafts} actions={[{ label: "继续填报", tone: "primary", onClick: onEdit }, { label: "查看", onClick: onOpen }]} empty="暂无未提交的作业票草稿" /></div>}
     </div>
   </section>;

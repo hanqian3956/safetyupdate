@@ -223,15 +223,15 @@ function clearWorksheetLinks(value) {
 }
 
 function copyWorksheet(sourceAppId, formId, targetAppId, name) {
-  if (sourceAppId === targetAppId) throw new Error("请选择另一个应用。");
   const source = worksheet(sourceAppId, formId);
   if (!source) throw new Error("找不到当前应用的工作表。");
+  if (!apps().some((app) => app.id === targetAppId)) throw new Error("请选择有效的目标应用。");
   const targetForms = worksheets(targetAppId);
   const trimmed = name.trim();
   if (!trimmed || trimmed.length > 20) throw new Error("请输入工作表名称（最多 20 个字符）。");
   if (targetForms.some((form) => form.name.trim() === trimmed)) throw new Error("目标应用已存在同名工作表。");
   const { fc = {}, fields, cat, creator } = copy(source);
-  clearWorksheetLinks(fields);
+  if (sourceAppId !== targetAppId) clearWorksheetLinks(fields);
   const draft = {
     id: newId("form"), appId: targetAppId, name: trimmed, status: "草稿", version: 0, hasUnpublished: false,
     updatedAt: new Date().toISOString().slice(0, 10), createdAt: new Date().toISOString().slice(0, 10),

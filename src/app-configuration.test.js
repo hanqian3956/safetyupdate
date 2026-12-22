@@ -37,7 +37,7 @@ test("references to worksheets from another application are rejected", () => {
   assert.equal(config.read("flow", "a1")[0].appId, "a1");
 });
 
-test("a copy is an independent draft, not a second reference to the source", () => {
+test("a copy to another application is an independent draft without cross-app links", () => {
   const source = {
     id: "source", name: "复制测试", status: "已发布", version: 3,
     fields: [{ label: "读数", type: "number", linkage: { formId: "form1" }, alertSpaceBinding: { enabled: true, spaceIds: ["space-1"] } }],
@@ -45,7 +45,6 @@ test("a copy is an independent draft, not a second reference to the source", () 
     refs: [{ type: "应用菜单" }], versions: [{ version: 3 }], submissions: [{ id: "hidden" }],
   };
   config.write("worksheet", "a1", [config.worksheet("a1", "form1"), source], source.id);
-  assert.throws(() => config.copyWorksheet("a1", source.id, "a1", "重复"), /另一个应用/);
   const draft = config.copyWorksheet("a1", source.id, "a2", "复制测试副本");
   assert.notEqual(draft.id, source.id);
   assert.equal(draft.appId, "a2");
@@ -63,6 +62,33 @@ test("a copy is an independent draft, not a second reference to the source", () 
   assert.throws(() => config.copyWorksheet("a1", source.id, "a2", draft.name), /同名/);
   assert.throws(() => config.write("worksheet", "a1", [{ ...draft, appId: "a1" }], draft.id), /其他应用/);
   assert.equal(config.assets("form", "a2").some((item) => item.id === draft.id), false);
+});
+
+test("a copy within the current application retains local links but not data or history", () => {
+  const source = {
+    id: "source", name: "本应用工作表", status: "已发布", version: 3,
+    fields: [{ type: "text", defaultType: "linkage", linkage: { formId: "form1" } }],
+    fc: { name: "本应用工作表" }, refs: [{ type: "应用菜单" }],
+    versions: [{ version: 3 }], submissions: [{ id: "previous-submission" }],
+  };
+  const original = config.worksheet("a1", "form1");
+  config.write("worksheet", "a1", [original, source], source.id);
+
+  const draft = config.copyWorksheet("a1", source.id, "a1", "  本应用副本  ");
+  assert.notEqual(draft.id, source.id);
+  assert.equal(draft.appId, "a1");
+  assert.equal(draft.name, "本应用副本");
+  assert.equal(draft.fc.name, draft.name);
+  assert.equal(draft.status, "草稿");
+  assert.equal(draft.version, 0);
+  assert.deepEqual(draft.fields, source.fields);
+  assert.deepEqual(draft.refs, []);
+  assert.deepEqual(draft.versions, []);
+  assert.equal(draft.submissions, undefined);
+  assert.deepEqual(config.worksheets("a1"), [draft, original, { ...source, appId: "a1" }]);
+  assert.equal(config.worksheet("a2", draft.id), undefined);
+  assert.throws(() => config.copyWorksheet("a1", source.id, "a1", source.name), /同名/);
+  assert.throws(() => config.copyWorksheet("a1", source.id, "missing-app", "副本"), /目标应用/);
 });
 
 test("menu assets only include usable records from the owning application", () => {
