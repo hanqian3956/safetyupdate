@@ -721,6 +721,39 @@ body {
   flex-wrap: wrap;
 }
 
+#warning-rule-search-bar {
+  gap: 12px;
+  padding: 16px;
+  margin-bottom: 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+}
+#warning-rule-search-bar .input,
+#warning-rule-search-bar .select,
+#warning-rule-search-bar .btn {
+  height: 38px;
+  border-radius: 8px;
+  font: inherit;
+}
+#warning-rule-search-bar .input,
+#warning-rule-search-bar .select { border-color: #d1d5db; }
+#warning-rule-search-bar :is(.input, .select):focus { border-color: #165dff; }
+#warning-rule-search-bar .input { width: 256px; max-width: 100%; min-width: 0; }
+#warning-rule-search-bar .select { width: auto; }
+#warning-rule-search-bar .rule-search-button { border-color: transparent; background: #f3f4f6; color: #374151; }
+#warning-rule-search-bar .rule-search-button:hover { background: #e5e7eb; }
+#warning-rule-search-bar .rule-create-button { margin-left: auto; border-color: #165dff; background: #165dff; }
+#warning-rule-search-bar .rule-create-button:hover { border-color: #2563eb; background: #2563eb; }
+.warning-rule-table-wrap { overflow: auto; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; }
+.warning-rule-table-wrap .data-table { font-size: 14px; }
+.warning-rule-table-wrap .data-table th,
+.warning-rule-table-wrap .data-table td { padding: 12px 16px; }
+.warning-rule-table-wrap .data-table th { background: #f9fafb; color: #6b7280; border-bottom: 0; font-weight: 500; }
+.warning-rule-table-wrap .data-table td { border-top: 1px solid #f3f4f6; border-bottom: 0; }
+.warning-rule-table-wrap .data-table tbody tr:hover { background: #f5f8ff; }
+.warning-rule-table-wrap .rule-empty { padding: 24px; color: #6b7280; text-align: center; white-space: normal; }
+
 /* ====== Dashboard chart placeholder ====== */
 .chart-placeholder {
   display: flex;
@@ -802,8 +835,8 @@ body {
   --amber-soft:rgba(15,108,189,0.10);
 }
 .page-head{ display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:18px; }
+.rule-editor-heading { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .ph-title{ font-size:18px; font-weight:700; color:var(--text-primary); }
-.ph-desc{ font-size:12px; color:var(--text-secondary); margin-top:6px; line-height:1.6; max-width:780px; }
 .ph-actions{ display:flex; gap:10px; flex-shrink:0; }
 
 .rtabs{ display:flex; gap:6px; background:var(--bg-hover); border-radius:8px; padding:5px; margin-bottom:18px; }
@@ -1401,29 +1434,29 @@ body.devdoc-open .app-container { padding-right: 600px; }
       <div class="page" id="page-warning-rule">
         <!-- 视图1：预警规则列表 -->
         <div id="rulesListView">
-          <div class="card">
-            <div class="card-header">
-              <div class="card-title">预警规则列表</div>
-              <button type="button" class="btn btn-primary" onclick="openRuleEditor('new')"><i class="bi bi-plus-lg" aria-hidden="true"></i> 新增预警规则</button>
-            </div>
-            <div class="card-body">
-              <table class="data-table">
-                <thead><tr><th>预警规则名称</th><th>所属工作表</th><th>启用状态</th><th>创建人</th><th>创建时间</th><th style="text-align:right;">操作</th></tr></thead>
-                <tbody id="ruleListBody"></tbody>
-              </table>
-            </div>
+          <form class="search-bar" id="warning-rule-search-bar" aria-label="预警规则筛选" onsubmit="event.preventDefault();renderRuleList()">
+            <input type="search" class="input" id="warningRuleKeyword" aria-label="规则名称或所属工作表" placeholder="搜索规则名称 / 工作表">
+            <select class="select" id="warningRuleStatus" aria-label="启用状态"><option value="">全部状态</option><option value="enabled">已启用</option><option value="disabled">已禁用</option></select>
+            <button type="submit" class="btn rule-search-button"><i class="bi bi-search" aria-hidden="true"></i> 查询</button>
+            <button type="button" class="btn" onclick="resetRuleFilters()">重置</button>
+            <button type="button" class="btn btn-primary rule-create-button" onclick="openRuleEditor('new')"><i class="bi bi-plus-lg" aria-hidden="true"></i> 新增预警规则</button>
+          </form>
+          <div class="warning-rule-table-wrap">
+            <table class="data-table" aria-label="预警规则列表">
+              <thead><tr><th>预警规则名称</th><th>所属工作表</th><th>启用状态</th><th>创建人</th><th>创建时间</th><th style="text-align:right;">操作</th></tr></thead>
+              <tbody id="ruleListBody"></tbody>
+            </table>
           </div>
         </div>
 
         <!-- 视图2：新增 / 编辑 / 查看 预警规则 -->
         <div id="rulesEditView" class="hide">
           <div class="page-head">
-            <div>
+            <div class="rule-editor-heading">
+              <button type="button" class="application-editor-back" onclick="closeRuleEdit()"><span aria-hidden="true">&#8592;</span>返回列表</button>
               <div class="ph-title" id="ruleEditTitle">新增预警规则</div>
-              <div class="ph-desc">先填基本信息（规则名称 + 所属工作表），再分别配置预警条件与预警通知人及超时提醒两个 Tab。</div>
             </div>
             <div class="ph-actions">
-              <button class="btn" onclick="closeRuleEdit()"><i class="bi bi-arrow-left"></i> 返回列表</button>
               <button class="btn btn-primary" id="ruleSaveBtn" onclick="saveRule()"><i class="bi bi-check2"></i> 保存</button>
             </div>
           </div>
@@ -3160,7 +3193,7 @@ body.devdoc-open .app-container { padding-right: 600px; }
   <div class="k">规则与工作表关系</div><div><b>一条规则绑定一张工作表</b>（单选），且<b>创建后不可修改</b>；同一张工作表可建多条规则，互不影响</div>
   <div class="k">两个 Tab</div><div>预警条件设置 / 预警通知人及超时提醒</div>
   <div class="k">保存后状态</div><div><b>新增保存后默认「已启用」</b>，立即参与该表后续提交数据的预警判定；编辑保存沿用原启停状态</div>
-  <div class="k">退出方式</div><div>右上「返回列表」回到规则列表；保存成功后自动回列表</div>
+  <div class="k">退出方式</div><div>左上「返回列表」回到规则列表；保存成功后自动回列表</div>
 </div>
 
 <h4>2. 页面目标</h4>
@@ -4110,7 +4143,14 @@ function persistWarningRules(changedId){
 function renderRuleList(){
   const tb = document.getElementById('ruleListBody');
   if(!tb) return;
-  tb.innerHTML = ruleListData.map(r=>{
+  const keyword=(document.getElementById('warningRuleKeyword')?.value||'').trim().toLowerCase();
+  const status=document.getElementById('warningRuleStatus')?.value||'';
+  const filteredRules=ruleListData.filter(r=>{
+    const sheet=warningScope?.worksheet(warningApp,r.formId)?.name||r.sheet||'';
+    const text=[r.name,sheet].join(' ').toLowerCase();
+    return (!keyword||text.includes(keyword)) && (!status||(status==='enabled')===Boolean(r.enabled));
+  });
+  tb.innerHTML = filteredRules.map(r=>{
     const st = r.enabled ? '<span class="tag tag-success">已启用</span>' : '<span class="tag tag-info">已禁用</span>';
     const stNote = '<div class="hit-sub">已产生 ' + (r.triggered||0) + ' 条预警</div>';
     // 启用状态不允许删除：按钮置灰；禁用但已产生过预警：可点，点击后提示不可删除
@@ -4130,7 +4170,16 @@ function renderRuleList(){
       +   '<button class="btn-text btn-sm" onclick="openRuleEditor(\'view\',\'' + r.id + '\')">查看</button>'
       + '</td>'
       + '</tr>';
-  }).join('') || '<tr><td colspan="6" class="text-muted" style="text-align:center;padding:24px;">暂无预警规则，点击右上角「新增预警规则」创建</td></tr>';
+  }).join('') || '<tr><td colspan="6" class="rule-empty">' +
+    (keyword || status ? '没有符合条件的预警规则，可重置筛选后再试' : '暂无预警规则，点击「新增预警规则」创建') +
+    '</td></tr>';
+}
+function resetRuleFilters(){
+  const keyword=document.getElementById('warningRuleKeyword');
+  const status=document.getElementById('warningRuleStatus');
+  if(keyword) keyword.value='';
+  if(status) status.value='';
+  renderRuleList();
 }
 
 function showRulesList(){

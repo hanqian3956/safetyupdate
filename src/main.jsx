@@ -285,9 +285,18 @@ const initialManagedRoles = [
 ];
 const managedPositionOptions = ["安全管理员", "设备工程师", "生产主管"];
 
-const initialTabs = [
-  { id: "workbench", label: "工作台", icon: Home24Regular, pinned: true },
-];
+const workspacePageLabels = {
+  workbench: "工作台",
+  messages: "消息",
+  todos: "待办总览",
+  tasks: "任务",
+  processes: "流程",
+  "safety-dynamics": "安全动态",
+  warnings: "预警",
+  dashboard: "看板",
+  settings: "设置",
+  "personal-center": "个人中心",
+};
 
 const messageEntries = [
   ...createTemplateMessageMocks().map((message) => ({
@@ -880,11 +889,7 @@ function AppNav({ active, onChange, onOpenSettings, brandLogo, systemName }) {
   );
 }
 
-function ApplicationTabs({
-  tabs,
-  activeTab,
-  onSelect,
-  onClose,
+function WorkbenchTopbar({
   onOpenMessages,
   onOpenPersonal,
   onLogout,
@@ -914,35 +919,7 @@ function ApplicationTabs({
   }, [profileOpen]);
 
   return (
-    <header className="application-tabs" aria-label="应用页签">
-      <div className="tabs-scroll" role="tablist" aria-label="已打开应用">
-        {tabs.map(({ id, label, icon: Icon, pinned }) => (
-          <div
-            className={
-              activeTab === id ? "application-tab active" : "application-tab"
-            }
-            key={id}
-          >
-            <button
-              role="tab"
-              aria-selected={activeTab === id}
-              onClick={() => onSelect(id)}
-            >
-              <Icon />
-              <span>{label}</span>
-            </button>
-            {!pinned ? (
-              <button
-                className="close-tab"
-                aria-label={`关闭 ${label}`}
-                onClick={() => onClose(id)}
-              >
-                <DismissRegular />
-              </button>
-            ) : null}
-          </div>
-        ))}
-      </div>
+    <header className="workbench-topbar" aria-label="快捷操作">
       <div className="topbar-actions">
         <button
           type="button"
@@ -6337,6 +6314,31 @@ function embeddedConfigurationScript(appId) {
   return appId ? `<script>window.__configurationAppId=${JSON.stringify(appId).replaceAll("<", "\\u003c")};</script>` : "";
 }
 
+const applicationEditorBackStyles = `
+  .application-editor-back {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid #dbe3ed;
+    border-radius: 6px;
+    background: #fff;
+    color: #536579;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .application-editor-back > span { font-size: 16px; }
+  .application-editor-back:hover { border-color: #b9d3ef; background: #f1f7ff; color: #146fb3; }
+  .application-editor-back:focus-visible { outline: 2px solid #146fb3; outline-offset: 2px; }
+`;
+
 function EmbeddedTaskFrame({
   view,
   title,
@@ -6367,6 +6369,7 @@ function EmbeddedTaskFrame({
   });
   const descriptionWidth = 360;
   const embeddedTaskStyles = `
+    ${applicationEditorBackStyles}
     .sidebar, .topbar, .logic, .dev-doc-btn { display: none !important; }
     .app, .stage { height: 100dvh !important; }
     .content { padding: 16px 20px 32px !important; }
@@ -6600,12 +6603,13 @@ function TaskEmbeddedWorkspace({ view, label, className = "", appId }) {
       className={`settings-lowcode-page ${className}`.trim()}
       aria-label={`${label}任务页面`}
     >
-      <div className="settings-lowcode-toolbar">
+      <header className="application-config-section-header">
+        <h1>{label}</h1>
         <EmbeddedDescriptionSwitch
           checked={showDescription}
           onChange={setShowDescription}
         />
-      </div>
+      </header>
       <div className="settings-lowcode-embed">
         <EmbeddedTaskFrame
           appId={appId}
@@ -6621,6 +6625,7 @@ function TaskEmbeddedWorkspace({ view, label, className = "", appId }) {
 function EmbeddedWarningFrame({ view, title, showDescription = false, initialKeyword = "", initialTaskTab = "task-pending", appId }) {
   const descriptionWidth = 360;
   const embeddedWarningStyles = `
+    ${applicationEditorBackStyles}
     .sidebar, .top-bar, .dev-doc-btn { display: none !important; }
     .main-container { width: 100%; }
     .content-area { top: 0; padding: 16px 20px 32px; }
@@ -6677,12 +6682,13 @@ function WarningEmbeddedWorkspace({ view, label, className = "", appId }) {
       className={`settings-lowcode-page ${className}`.trim()}
       aria-label={`${label}预警页面`}
     >
-      <div className="settings-lowcode-toolbar">
+      <header className="application-config-section-header">
+        <h1>{label}</h1>
         <EmbeddedDescriptionSwitch
           checked={showDescription}
           onChange={setShowDescription}
         />
-      </div>
+      </header>
       <div className="settings-lowcode-embed">
         <EmbeddedWarningFrame
           appId={appId}
@@ -6738,7 +6744,7 @@ function EmbeddedWarningsPage({ initialKeyword = "", initialTaskTab = "task-pend
 }
 
 function EmbeddedLowCodePage({ module, view, showDescription = false, frameRef, fillWorksheetCanvas = false, appId }) {
-  const query = new URLSearchParams({ module, ...(view ? { view } : {}) });
+  const query = new URLSearchParams({ module, ...(view ? { view } : {}), ...(appId ? { appId } : {}) });
   // Inner worktable and flow pages run from Blob URLs, so their vendor files must
   // use a deployed application URL instead of a Blob-relative "./vendor" path.
   // Resolve it from Vite's entry script so OSS folder deployments keep the prefix.
@@ -6759,18 +6765,17 @@ function EmbeddedLowCodePage({ module, view, showDescription = false, frameRef, 
     },
   }).replaceAll("<", "\\u003c");
   const embeddedWorkspaceStyles = `
+    ${applicationEditorBackStyles}
     #topbar, #appMenu, #left-panel > aside:first-child, .sidebar { display: none !important; }
     ${module === "flow" ? "#mobileToggle { display: none !important; }" : ""}
     #left-panel { width: ${showDescription ? "80%" : "100%"} !important; }
     #right-panel, #divider, #notes { display: ${showDescription ? "block" : "none"} !important; }
     ${module === "form" && fillWorksheetCanvas ? `
       #scrollArea:has(> #designerView:not([hidden]) > #canvasScroll) { min-height: 0; overflow: hidden; }
-      #designerView:has(> #canvasScroll) { height: 100% !important; min-height: 0; }
       #designerView > #canvasScroll { min-width: 0; min-height: 0; padding: 0 !important; overflow: auto; }
       #canvasMaxWrap { display: flex; flex-direction: column; width: 100%; min-height: 100%; max-width: none !important; }
-      #canvasMaxWrap > :first-child { flex-wrap: wrap; }
-      #canvasMaxWrap > :first-child > :first-child { min-width: min(220px, 100%); }
-      #canvasMaxWrap > :first-child > :last-child { flex: 0 1 auto; flex-wrap: wrap; }
+      #worksheetDesignerHeader > :first-child { min-width: min(220px, 100%); }
+      #worksheetDesignerHeader > :last-child { flex: 0 1 auto; flex-wrap: wrap; }
       #canvas { flex: 1 0 auto; min-width: 0; min-height: 0 !important; }
       @media (max-width: 900px) {
         #designerView:has(> #canvasScroll) > aside:first-child { width: clamp(135px, 24vw, 220px) !important; }
@@ -6819,30 +6824,39 @@ function EmbeddedLowCodePage({ module, view, showDescription = false, frameRef, 
 function LowCodeEmbeddedWorkspace({ module, view, label, fillWorksheetCanvas = false, appId }) {
   const [showDescription, setShowDescription] = useState(false);
   const [application, setApplication] = useState(null);
-  const [applicationPage, setApplicationPage] = useState("工作表");
+  const [applicationPage, setApplicationPage] = useState("菜单管理");
   const frameRef = useRef(null);
+  const applicationDetailRef = useRef(null);
   useEffect(() => {
     if (module !== "app") return undefined;
     const onMessage = (event) => {
-      const child = frameRef.current?.contentDocument?.querySelector("#iframe-app");
-      if (!child || event.source !== child.contentWindow || event.data?.type !== "open-application-page") return;
-      const selected = appConfiguration.apps().find((item) => item.id === event.data.appId);
-      if (!selected) return;
-      setApplication(selected);
-      setApplicationPage("工作表");
+      const { type, appId: requestedAppId } = event.data ?? {};
+      const sourceFrame = type === "open-application-page" ? frameRef.current
+        : type === "application-configuration-saved" ? applicationDetailRef.current : null;
+      const child = sourceFrame?.contentDocument?.querySelector("#iframe-app");
+      if (!child || event.source !== child.contentWindow) return;
+      const next = appConfiguration.apps().find((item) => item.id === requestedAppId);
+      if (!next) return;
+      if (type === "open-application-page") {
+        setApplication(next);
+        setApplicationPage("菜单管理");
+      } else {
+        setApplication((current) => current?.id === next.id ? next : current);
+      }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [module]);
   return (
     <>
-    <section className="settings-lowcode-page" aria-label={`${label}低代码页面`}>
-      <div className="settings-lowcode-toolbar">
+    {!application && <section className="settings-lowcode-page" aria-label={`${label}低代码页面`}>
+      <header className="application-config-section-header">
+        <h1>{label}</h1>
         <EmbeddedDescriptionSwitch
           checked={showDescription}
           onChange={setShowDescription}
         />
-      </div>
+      </header>
       <EmbeddedLowCodePage
         module={module}
         view={view}
@@ -6851,22 +6865,25 @@ function LowCodeEmbeddedWorkspace({ module, view, label, fillWorksheetCanvas = f
         fillWorksheetCanvas={fillWorksheetCanvas}
         appId={appId}
       />
-    </section>
+    </section>}
     {application && createPortal(
       <section className="application-config-workspace" aria-label={`${application.name}应用页面`}>
         <aside className="application-config-sidebar">
           <div className="application-config-brand">
-            <button type="button" aria-label="返回应用配置" onClick={() => setApplication(null)}>‹</button>
+            <button type="button" title="返回应用中心" aria-label="返回应用中心" onClick={() => setApplication(null)}>‹</button>
             <strong title={application.name}>{application.name}</strong>
           </div>
           <nav aria-label="应用配置导航">
-            {[[ "工作表", DocumentText24Regular ], [ "任务", ClipboardTask24Regular ], [ "流程", Flowchart24Regular ], [ "预警", ErrorCircle24Regular ]].map(([name, Icon]) => (
+            {[[ "基本信息", Settings24Regular ], [ "菜单管理", LineHorizontal320Regular ], [ "工作表", DocumentText24Regular ], [ "任务", ClipboardTask24Regular ], [ "流程", Flowchart24Regular ], [ "预警", ErrorCircle24Regular ]].map(([name, Icon]) => (
               <button type="button" key={name} className={applicationPage === name ? "active" : ""} aria-current={applicationPage === name ? "page" : undefined} onClick={() => setApplicationPage(name)}><Icon />{name}</button>
             ))}
           </nav>
         </aside>
         <main className="application-config-content">
-          <header><h1>{applicationPage}</h1></header>
+          {(["菜单管理", "基本信息"].includes(applicationPage)) && <header><h1>{applicationPage}</h1></header>}
+          {(applicationPage === "菜单管理" || applicationPage === "基本信息") && (
+            <EmbeddedLowCodePage module="app" view={applicationPage === "菜单管理" ? "menu" : "info"} appId={application.id} frameRef={applicationDetailRef} />
+          )}
           {applicationPage === "工作表" && <LowCodeEmbeddedWorkspace module="form" label="工作表" appId={application.id} fillWorksheetCanvas />}
           {applicationPage === "流程" && <LowCodeEmbeddedWorkspace module="flow" label="流程" appId={application.id} />}
           {applicationPage === "任务" && <TaskEmbeddedWorkspace view="view-template" label="任务" appId={application.id} className="settings-task-embed" />}
@@ -7188,28 +7205,22 @@ function TodoOverviewPage({ onOpenTasks, onOpenProcesses, onOpenWarnings }) {
 
 const settingsItems = [
   {
+    label: "应用中心",
+    icon: Apps24Regular,
+    title: "应用中心",
+    description: "管理应用、工作表与流程中心的配置入口。",
+  },
+  {
     label: "动态号管理",
     icon: ShieldCheckmark24Regular,
     title: "动态号管理",
     description: "管理动态号、关联业务与成员订阅范围。",
   },
   {
-    label: "数据台",
-    icon: DataBarVertical24Regular,
-    title: "数据台",
-    description: "管理业务数据接入、字段口径和同步状态。",
-  },
-  {
     label: "数据看板",
     icon: DataBarVertical24Regular,
     title: "数据看板",
     description: "设置个人看板的指标、排序和共享范围。",
-  },
-  {
-    label: "应用中心",
-    icon: Apps24Regular,
-    title: "应用中心",
-    description: "管理应用、工作表与流程中心的配置入口。",
   },
   {
     label: "系统设置",
@@ -8667,7 +8678,6 @@ function RbacPage({ onAction, roles, setRoles }) {
       name: "设置中心",
       children: [
         { name: "动态号管理" },
-        { name: "数据台" },
         { name: "数据看板" },
         { name: "应用中心" },
         {
@@ -11557,7 +11567,7 @@ function SettingsPage({
   const [selected, setSelected] = useState(initialSelected);
   const [organizations, setOrganizations] = useState(() => structuredClone(mockOrganizationTree));
   const [users, setUsers] = useState(() => structuredClone(mockOrganizationUsers));
-  const [expandedMenu, setExpandedMenu] = useState(null);
+  const selectedGroup = Object.keys(settingsMenuGroups).find((group) => settingsMenuGroups[group].includes(selected));
   const item = settingsItems.find((entry) => entry.label === selected) ?? settingsItems[0];
   const Icon = item.icon ?? DocumentText24Regular;
   const rowsBySetting = {
@@ -11565,11 +11575,6 @@ function SettingsPage({
       ["隐患整改逾期提醒", "整改期限前 24 小时通知", "已启用"],
       ["高风险作业预警", "出现预警时即时通知", "已启用"],
       ["安全检查动态", "每日汇总推送", "已启用"],
-    ],
-    数据台: [
-      ["设备运行台账", "每 30 分钟同步", "正常"],
-      ["隐患整改台账", "实时同步", "正常"],
-      ["生产日报数据", "每日 18:00 汇总", "正常"],
     ],
     数据看板: [
       ["安全风险总览", "个人可见", "已添加"],
@@ -11597,62 +11602,45 @@ function SettingsPage({
   const isBiSetting = selected === "数据看板";
   const isApplicationCenter = selected === "应用中心";
   return (
-    <section className="settings-page" aria-labelledby="settings-title">
-      <div className="settings-layout">
-        <aside className="settings-sidebar" aria-label="设置菜单">
-          <header>
-            <Settings24Regular />
-            <span>设置中心</span>
-          </header>
-          <nav>
-            {settingsItems.map(({ label, icon: MenuIcon }) => {
-              const children = settingsMenuGroups[label];
-              const expanded = expandedMenu === label;
-              return children?.length ? (
-                <div className="settings-menu-group" key={label}>
+    <section className="settings-page" aria-label="设置中心">
+      <div className={selectedGroup ? "settings-layout has-settings-sidebar" : "settings-layout"}>
+        <header className="settings-topbar">
+          <div className="settings-topbar-row">
+            <nav className="settings-primary-menu" aria-label="设置菜单">
+              {settingsItems.map(({ label, icon: MenuIcon }) => {
+                const children = settingsMenuGroups[label];
+                const hasChildren = Boolean(children?.length);
+                const active = hasChildren ? children.includes(selected) : selected === label;
+                return (
                   <button
-                    className={`settings-parent-menu ${
-                      children.includes(selected) ? "active" : ""
-                    }`}
-                    onClick={() => setExpandedMenu((current) => current === label ? null : label)}
-                    aria-expanded={expanded}
+                    key={label}
+                    type="button"
+                    className={active ? "active" : ""}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => setSelected(hasChildren ? (active ? selected : children[0]) : label)}
                   >
-                    <MenuIcon />
+                    <MenuIcon aria-hidden="true" />
                     <span>{label}</span>
-                    <ChevronRight24Regular
-                      className={expanded ? "expanded" : ""}
-                    />
                   </button>
-                  {expanded ? (
-                    <div className="settings-submenu-list">
-                      {children.map((entry) => (
-                        <button
-                          key={entry}
-                          className={selected === entry ? "active" : ""}
-                          onClick={() => setSelected(entry)}
-                        >
-                          {entry}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-              ) : (
-                <button
-                  key={label}
-                  className={selected === label ? "active" : ""}
-                  onClick={() => {
-                    setExpandedMenu(null);
-                    setSelected(label);
-                  }}
-                >
-                  <MenuIcon />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
+                );
+              })}
+            </nav>
+          </div>
+        </header>
+        {selectedGroup ? (
+          <nav className="settings-section-nav" aria-label={`${selectedGroup}子菜单`}>
+            {settingsMenuGroups[selectedGroup].map((entry) => (
+              <button
+                key={entry}
+                type="button"
+                aria-current={selected === entry ? "page" : undefined}
+                onClick={() => setSelected(entry)}
+              >
+                {entry}
+              </button>
+            ))}
           </nav>
-        </aside>
+        ) : null}
         <div className="settings-content">
           {!isUserCenter &&
           !isRbac &&
@@ -12069,7 +12057,6 @@ function App() {
   const [dialog, setDialog] = useState(null);
   const [notice, setNotice] = useState("");
   const appNoticeTimer = useRef(null);
-  const [openTabs, setOpenTabs] = useState(initialTabs);
   const [activeTab, setActiveTab] = useState("workbench");
   const [favoriteApps, setFavoriteApps] = useState(() =>
     apps.map((app) => app.name),
@@ -12244,18 +12231,6 @@ function App() {
       startTransition(() => {
         setPreventionInitial(preventionForm.title);
         setPreventionFormOpen(true);
-        setOpenTabs((current) =>
-          current.some((tab) => tab.id === "双重预防机制")
-            ? current
-            : [
-                ...current,
-                {
-                  id: "双重预防机制",
-                  label: "双重预防机制",
-                  icon: ShieldCheckmark24Regular,
-                },
-              ],
-        );
         setActiveTab("双重预防机制");
         setActiveNav("应用");
       });
@@ -12270,11 +12245,6 @@ function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
     startTransition(() => {
       if (targetName === "双重预防机制") setPreventionFormOpen(false);
-      setOpenTabs((current) =>
-        current.some((tab) => tab.id === targetName)
-          ? current
-          : [...current, { id: targetName, label: targetName, icon: app.icon }],
-      );
       setActiveTab(targetName);
       setActiveNav("应用");
     });
@@ -12282,14 +12252,6 @@ function App() {
   const openMessages = () => {
     window.scrollTo({ top: 0, behavior: "smooth" });
     startTransition(() => {
-      setOpenTabs((current) =>
-        current.some((tab) => tab.id === "messages")
-          ? current
-          : [
-              ...current,
-              { id: "messages", label: "消息", icon: Chat24Regular },
-            ],
-      );
       setActiveTab("messages");
       setActiveNav("工作台");
     });
@@ -12301,14 +12263,6 @@ function App() {
       setTaskInitial(initialTab);
       setTaskMyTab(myTaskTab);
       setTaskNavigationVersion((current) => current + 1);
-      setOpenTabs((current) =>
-        current.some((tab) => tab.id === "tasks")
-          ? current
-          : [
-              ...current,
-              { id: "tasks", label: "任务", icon: ClipboardTask24Regular },
-            ],
-      );
       setActiveTab("tasks");
       setActiveNav("任务");
     });
@@ -12318,14 +12272,6 @@ function App() {
     startTransition(() => {
       setProcessInitial(initialFilter);
       setProcessInitialNumber(initialProcessNumber);
-      setOpenTabs((current) =>
-        current.some((tab) => tab.id === "processes")
-          ? current
-          : [
-              ...current,
-              { id: "processes", label: "流程", icon: Flowchart24Regular },
-            ],
-      );
       setActiveTab("processes");
       setActiveNav("流程");
     });
@@ -12452,18 +12398,6 @@ function App() {
   const openDashboard = () => {
     window.scrollTo({ top: 0, behavior: "smooth" });
     startTransition(() => {
-      setOpenTabs((current) =>
-        current.some((tab) => tab.id === "dashboard")
-          ? current
-          : [
-              ...current,
-              {
-                id: "dashboard",
-                label: "看板",
-                icon: DataBarVertical24Regular,
-              },
-            ],
-      );
       setActiveTab("dashboard");
       setActiveNav("看板");
     });
@@ -12473,18 +12407,6 @@ function App() {
     startTransition(() => {
       setDynamicsInitial(initialTab);
       setDynamicsFocusFeedId(focusFeedId);
-      setOpenTabs((current) =>
-        current.some((tab) => tab.id === "safety-dynamics")
-          ? current
-          : [
-              ...current,
-              {
-                id: "safety-dynamics",
-                label: "安全动态",
-                icon: ShieldCheckmark24Regular,
-              },
-            ],
-      );
       setActiveTab("safety-dynamics");
       setActiveNav("动态");
     });
@@ -12493,14 +12415,6 @@ function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
     startTransition(() => {
       setWarningNavigation((current) => ({ keyword, taskTab, version: current.version + 1 }));
-      setOpenTabs((current) =>
-        current.some((tab) => tab.id === "warnings")
-          ? current
-          : [
-              ...current,
-              { id: "warnings", label: "预警", icon: ErrorCircle24Regular },
-            ],
-      );
       setActiveTab("warnings");
       setActiveNav("预警");
     });
@@ -12508,14 +12422,6 @@ function App() {
   const openTodoOverview = () => {
     window.scrollTo({ top: 0, behavior: "smooth" });
     startTransition(() => {
-      setOpenTabs((current) =>
-        current.some((tab) => tab.id === "todos")
-          ? current
-          : [
-              ...current,
-              { id: "todos", label: "待办总览", icon: ClipboardTask24Regular },
-            ],
-      );
       setActiveTab("todos");
       setActiveNav("工作台");
     });
@@ -12524,14 +12430,6 @@ function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
     startTransition(() => {
       setSettingsInitial(initialSelected);
-      setOpenTabs((current) =>
-        current.some((tab) => tab.id === "settings")
-          ? current
-          : [
-              ...current,
-              { id: "settings", label: "设置", icon: Settings24Regular },
-            ],
-      );
       setActiveTab("settings");
       setActiveNav("设置");
     });
@@ -12539,14 +12437,6 @@ function App() {
   const openPersonalCenter = () => {
     window.scrollTo({ top: 0, behavior: "smooth" });
     startTransition(() => {
-      setOpenTabs((current) =>
-        current.some((tab) => tab.id === "personal-center")
-          ? current
-          : [
-              ...current,
-              { id: "personal-center", label: "个人中心", icon: People24Regular },
-            ],
-      );
       setActiveTab("personal-center");
       setActiveNav("");
     });
@@ -12561,27 +12451,6 @@ function App() {
     setMessages((current) =>
       current.map((message) => ({ ...message, read: true })),
     );
-  const closeTab = (id) => {
-    const closingIndex = openTabs.findIndex((tab) => tab.id === id);
-    const remainingTabs = openTabs.filter((tab) => tab.id !== id);
-    startTransition(() => {
-      setOpenTabs(remainingTabs);
-      if (activeTab === id) {
-        const fallback =
-          remainingTabs[Math.max(0, closingIndex - 1)] ?? initialTabs[0];
-        setActiveTab(fallback.id);
-        setActiveNav(
-          fallback.id === "workbench"
-            ? "工作台"
-            : fallback.id === "settings"
-              ? "设置"
-              : fallback.id === "personal-center"
-                ? ""
-                : "应用中心",
-        );
-      }
-    });
-  };
   const activeApplication = apps.find((app) => app.name === activeTab);
   const sharedScreenId = getBiShareId();
   if (sharedScreenId) return <BiShareView screenId={sharedScreenId} />;
@@ -12636,11 +12505,7 @@ function App() {
           }}
         />
         <div className="page-shell">
-          <ApplicationTabs
-            tabs={openTabs}
-            activeTab={activeTab}
-            onSelect={selectTab}
-            onClose={closeTab}
+          <WorkbenchTopbar
             onOpenMessages={openMessages}
             onOpenPersonal={openPersonalCenter}
             onLogout={() => setAuthenticated(false)}
@@ -12856,7 +12721,7 @@ function App() {
           visible={annotationsOpen}
           managing={false}
           pageId={activeTab}
-          pageLabel={openTabs.find((tab) => tab.id === activeTab)?.label ?? "工作台"}
+          pageLabel={activeApplication?.name ?? workspacePageLabels[activeTab] ?? "工作台"}
           annotations={prototypeAnnotations}
           onCloseManager={() => {}}
           onAdd={({ pageId, pageLabel, content, leftPercent, topPercent, positionSpace }) => {

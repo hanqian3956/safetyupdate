@@ -690,13 +690,10 @@ body.devdoc-open .app { padding-bottom:var(--devdoc-h, 40vh); }
 
 <!-- ===================== 视图一：任务模板 ===================== -->
 <div class="view active" id="view-template">
-<div class="section-title"><span class="idx">1</span>任务模板模块</div>
-
 <div class="card">
     <div class="card-top"></div>
-    <div class="card-head"><h3><i class="bi bi-list-ul"></i>模板列表</h3><button class="btn btn-amber btn-sm" id="btnNewTpl"><i class="bi bi-plus-lg"></i>创建任务模板</button></div>
     <div class="card-body">
-        <div class="fb-bar" data-fb="tplTable"><input class="fb-input" data-k="q" placeholder="搜索模板名称 / 编号"><select class="fb-sel" data-k="sel" data-col="2"><option value="">表单类型</option><option value="普通业务表单">普通业务表单</option><option value="无">无</option><option value="BPM流程表单">BPM流程表单</option></select><select class="fb-sel" data-k="sel" data-col="3"><option value="">状态</option><option value="启用">启用</option><option value="停用">停用</option></select><span class="fb-count"></span><button class="fb-reset" type="button">重置</button></div><table class="data-table" id="tplTable"><thead><tr>
+        <div class="fb-bar" data-fb="tplTable"><input class="fb-input" data-k="q" placeholder="搜索模板名称 / 编号"><select class="fb-sel" data-k="sel" data-col="2"><option value="">表单类型</option><option value="普通业务表单">普通业务表单</option><option value="无">无</option><option value="BPM流程表单">BPM流程表单</option></select><select class="fb-sel" data-k="sel" data-col="3"><option value="">状态</option><option value="启用">启用</option><option value="停用">停用</option></select><button class="btn btn-ghost btn-sm" type="button" onclick="fbApply('tplTable')"><i class="bi bi-search"></i>搜索</button><button class="btn btn-amber btn-sm" id="btnNewTpl" style="margin-left:auto"><i class="bi bi-plus-lg"></i>创建任务模板</button></div><table class="data-table" id="tplTable"><thead><tr>
             <th>模板ID</th><th>模板名称</th><th>表单类型</th><th>状态</th><th>创建人</th><th>创建时间</th><th>操作</th>
         </tr></thead><tbody id="tplBody">
             <tr data-tid="TPL001"><td class="mono">TPL001</td><td>日常巡检任务模板</td><td>普通业务表单</td><td><span class="status status-enabled tpl-status">启用</span></td><td>张伟明</td><td class="mono" style="font-size:11px">2026-06-15 09:00</td><td><div class="actions"><button class="btn btn-ghost btn-xs act-edit-tpl">编辑</button><button class="btn btn-xs btn-toggle-tpl" style="color:var(--amber);border:1px solid var(--amber);">停用</button></div></td></tr>
@@ -714,7 +711,7 @@ body.devdoc-open .app { padding-bottom:var(--devdoc-h, 40vh); }
 <div class="view" id="view-template-editor">
   <div class="editor-bar">
     <div class="editor-bar-left">
-      <button class="btn btn-ghost btn-sm" id="btnBackTpl"><i class="bi bi-arrow-left"></i> 返回模板列表</button>
+      <button type="button" class="application-editor-back" id="btnBackTpl"><span aria-hidden="true">&#8592;</span>返回列表</button>
       <span class="editor-title" id="editorTitle">创建任务模板</span>
     </div>
     <div class="editor-bar-right">
